@@ -757,6 +757,10 @@ func (p *Processor) updateServiceMap(service, oldService *workloadapi.Service) e
 		newServiceInfo.WaypointPort = nets.ConvertPortToBigEndian(waypoint.GetHboneMtlsPort())
 	}
 
+	// istiod does not mark waypoint services, and a waypoint can have any name.
+	// Like in handleService, recognize a waypoint service by its status port 15021.
+	isWaypoint := slices.FindFunc(ports, func(p *workloadapi.Port) bool { return p.ServicePort == 15021 }) != nil
+
 	for i, port := range ports {
 		if i >= bpf.MaxPortNum {
 			log.Warnf("exceed the max port count, current only support maximum of 10 ports, service: %s", serviceName)
@@ -764,7 +768,8 @@ func (p *Processor) updateServiceMap(service, oldService *workloadapi.Service) e
 		}
 
 		newServiceInfo.ServicePort[i] = nets.ConvertPortToBigEndian(port.ServicePort)
-		if strings.Contains(serviceName, "waypoint") {
+		if isWaypoint && port.ServicePort == 15008 {
+			// Kmesh sends waypoint traffic to the HBONE port, and the waypoint takes it on KmeshWaypointPort.
 			newServiceInfo.TargetPort[i] = nets.ConvertPortToBigEndian(KmeshWaypointPort)
 		} else if port.TargetPort == 0 {
 			// NOTE: Target port could be unset in service entry, in which case it should
