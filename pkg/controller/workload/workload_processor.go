@@ -791,15 +791,6 @@ func (p *Processor) updateServiceMap(service, oldService *workloadapi.Service) e
 				if err = p.updateEndpointPriority(sk.ServiceId, false); err != nil { // this will change bpf map totally
 					return fmt.Errorf("update endpoint priority failed: %v", err)
 				}
-				updateServiceInfo := bpf.ServiceValue{}
-				if err = p.bpf.ServiceLookup(&sk, &updateServiceInfo); err != nil {
-					return fmt.Errorf("service map lookup %v failed: %v", sk.ServiceId, err)
-				}
-				updateServiceInfo.LbPolicy = newServiceInfo.LbPolicy
-				if err = p.bpf.ServiceUpdate(&sk, &updateServiceInfo); err != nil {
-					return fmt.Errorf("service map update failed: %v", err)
-				}
-				return nil
 			} else if oldServiceInfo.LbPolicy == uint32(workloadapi.LoadBalancing_UNSPECIFIED_MODE) {
 				// from random to locality loadbalance
 				// In random mode, the workloads are stored with the highest priority. When switching from random mode to locality
@@ -813,8 +804,15 @@ func (p *Processor) updateServiceMap(service, oldService *workloadapi.Service) e
 				if err = p.updateEndpointPriority(sk.ServiceId, true); err != nil {
 					return fmt.Errorf("update endpoint priority failed: %v", err)
 				}
-				return nil
 			}
+
+			// Moving endpoints between priorities updates the endpoint counts in the service map.
+			// Read them back, so that the update below keeps them and also writes the new ports and waypoint.
+			updateServiceInfo := bpf.ServiceValue{}
+			if err = p.bpf.ServiceLookup(&sk, &updateServiceInfo); err != nil {
+				return fmt.Errorf("service map lookup %v failed: %v", sk.ServiceId, err)
+			}
+			newServiceInfo.EndpointCount = updateServiceInfo.EndpointCount
 		}
 
 		// Compare the addresses of the old and new maps to avoid residual.
