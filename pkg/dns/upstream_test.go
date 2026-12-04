@@ -25,14 +25,22 @@ import (
 	"github.com/miekg/dns"
 )
 
-func startUpstreamTestServer(t *testing.T, answers int, tcpEnabled bool) (string, *atomic.Int32) {
+func startUpstreamTestServer(t *testing.T, answers int, tcpEnabled bool, network ...string) (string, *atomic.Int32) {
 	t.Helper()
-	tcp, err := net.Listen("tcp", "127.0.0.1:0")
+	listenNetwork, listenAddress := "tcp", "127.0.0.1:0"
+	if len(network) > 0 {
+		listenNetwork, listenAddress = network[0], "[::1]:0"
+	}
+	tcp, err := net.Listen(listenNetwork, listenAddress)
 	if err != nil {
 		t.Fatal(err)
 	}
 	address := tcp.Addr().String()
-	udp, err := net.ListenPacket("udp", address)
+	udpNetwork := "udp"
+	if listenNetwork == "tcp6" {
+		udpNetwork = "udp6"
+	}
+	udp, err := net.ListenPacket(udpNetwork, address)
 	if err != nil {
 		tcp.Close()
 		t.Fatal(err)
@@ -92,11 +100,24 @@ func TestUpstreamTCPFallback(t *testing.T) {
 		{"truncated UDP reply", 40, true, false, 40, dns.RcodeSuccess, 1},
 		{"TCP unavailable", 40, false, false, 0, dns.RcodeServerFailure, 0},
 		{"TCP failure tries next upstream", 40, false, true, 1, dns.RcodeSuccess, 0},
+		{"udp4 uses tcp4", 40, true, false, 40, dns.RcodeSuccess, 1},
+		{"udp6 uses tcp6", 40, true, false, 40, dns.RcodeSuccess, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			address, tcpQueries := startUpstreamTestServer(t, tc.answers, tc.tcpEnabled)
+			var address string
+			var tcpQueries *atomic.Int32
+			if tc.name == "udp6 uses tcp6" {
+				address, tcpQueries = startUpstreamTestServer(t, tc.answers, tc.tcpEnabled, "tcp6")
+			} else {
+				address, tcpQueries = startUpstreamTestServer(t, tc.answers, tc.tcpEnabled)
+			}
 			r := NewUpstreamResolver(address)
 			r.Client.Timeout = time.Second
+			if tc.name == "udp4 uses tcp4" {
+				r.Client.Net = "udp4"
+			} else if tc.name == "udp6 uses tcp6" {
+				r.Client.Net = "udp6"
+			}
 			if tc.nextUpstream {
 				next, _ := startUpstreamTestServer(t, 1, true)
 				r.WithUpstreams(next)
@@ -116,8 +137,15 @@ func TestUpstreamTCPFallback(t *testing.T) {
 			if tcpQueries.Load() != tc.wantTCP {
 				t.Errorf("TCP queries=%d, want %d", tcpQueries.Load(), tc.wantTCP)
 			}
-			if r.Client.Net != "" {
-				t.Errorf("shared client transport changed to %q", r.Client.Net)
+			wantNet := ""
+			if tc.name == "udp4 uses tcp4" {
+				wantNet = "udp4"
+			}
+			if tc.name == "udp6 uses tcp6" {
+				wantNet = "udp6"
+			}
+			if r.Client.Net != wantNet {
+				t.Errorf("shared client transport changed to %q, want %q", r.Client.Net, wantNet)
 			}
 		})
 	}
