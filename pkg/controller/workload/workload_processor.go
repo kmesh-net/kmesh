@@ -1126,6 +1126,11 @@ func (p *Processor) deleteEndpointRecords(endpointKeys []bpf.EndpointKey) error 
 				continue
 			}
 			p.EndpointCache.DeleteEndpointWithPriority(ek.ServiceId, ev.BackendUid, ek.Prio)
+			// the last endpoint was moved into the freed slot, so refresh its backend index
+			var moved bpf.EndpointValue
+			if err := p.bpf.EndpointLookup(&ek, &moved); err == nil {
+				p.EndpointCache.AddEndpointToService(cache.Endpoint{ServiceId: ek.ServiceId, Prio: ek.Prio, BackendIndex: ek.BackendIndex}, moved.BackendUid)
+			}
 		} else {
 			// service not exist, we should also delete the endpoint
 			log.Warnf("service %d not found, should not occur: %v", ek.ServiceId, err)
