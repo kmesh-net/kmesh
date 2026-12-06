@@ -100,6 +100,12 @@ int xdp_authz(struct xdp_md *ctx)
     parser_tuple(&info, &tuple_key);
     int *value = bpf_map_lookup_elem(&map_of_auth_result, &tuple_key);
     if (!value) {
+        // Authorization policies apply to connections coming into the workload, so only
+        // a connection-opening SYN is checked. Other packets either answer a connection
+        // the workload opened itself, or belong to a connection that was already checked.
+        if (!info.tcph->syn || info.tcph->ack)
+            return XDP_PASS;
+
         policies = get_workload_policies(&info, &tuple_key);
         if (!policies) {
             return XDP_PASS;
