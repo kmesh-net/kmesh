@@ -39,7 +39,7 @@ APL 2.0 / GPL
 
 - 网格数据面耗时分布
 
-  ![mesh-performance](pics/design/mesh-performance.png)
+  ![mesh-performance](../../pics/design/mesh-performance.png)
 
   网格耗时分布可以看出：sidecar架构引入大量时延开销，流量编排只占网格开销的10%，大部分开销在数据拷贝、多出两次的建链通信、上下文切换调度等。
 
@@ -47,11 +47,11 @@ APL 2.0 / GPL
 
   基于可编程内核，将流量治理下沉OS，实现流量路径多跳变一跳。
 
-  ![kmesh-idea](pics/design/kmesh-idea.png)
+  ![kmesh-idea](../../pics/design/kmesh-idea.png)
 
   Kmesh方案与主流网格数据面方案的服务访问流程对比：
 
-  ![mesh-dataplane-compare](pics/design/mesh-dataplane-compare.png)
+  ![mesh-dataplane-compare](../../pics/design/mesh-dataplane-compare.png)
 
 - Kmesh功能部件划分
 
@@ -99,17 +99,17 @@ APL 2.0 / GPL
 
 ### 3.1.1 Kmesh部署
 
-![image-20221106223938534](pics/design/use_case_kmesh_depoly.png)
+![image-20221106223938534](../../pics/design/use_case_kmesh_depoly.png)
 
 ### 3.1.2 Kmesh治理规则下发
 
-![use_case_kmesh-xds](pics/design/use_case_kmesh-xds.png)
+![use_case_kmesh-xds](../../pics/design/use_case_kmesh-xds.png)
 
 ## 3.2、逻辑视图
 
 Kmesh总体逻辑视图：
 
-![kmesh_logic_arch](pics/design/kmesh_logic_arch.png)
+![kmesh_logic_arch](../../pics/design/kmesh_logic_arch.png)
 
 ## 3.3、开发视图
 
@@ -199,7 +199,7 @@ Kmesh总体逻辑视图：
 
 ## 3.4、部署视图
 
-![deploy-view](pics/design/deploy-view.png)
+![deploy-view](../../pics/design/deploy-view.png)
 
 - Kmesh以Daemonset方式在集群中部署；
 
@@ -222,7 +222,7 @@ Kmesh总体逻辑视图：
 
 Kmesh安全威胁分析：
 
-![threat_analysis](pics/design/threat_analysis.png)
+![threat_analysis](../../pics/design/threat_analysis.png)
 
 - Kmesh涉及ko/ebpf程序加载，依赖root执行权限；
 - kmesh.json主要涉及服务初始编排规则及编排控制面ip信息；实际部署时，控制面地址会通过`ns:serviceName`从K8S集群中动态获取，控制面规则会实时刷新；
@@ -246,7 +246,7 @@ Kmesh支持两种启动部署模式：
 
 ### 3.5.6、可测试性设计
 
-Kmesh基于mugen实现了自己的测试框架，以看护Kmesh基本功能稳定；详见[Kmesh测试框架](../test/README.md)。
+Kmesh基于mugen实现了自己的测试框架，以看护Kmesh基本功能稳定；详见[Kmesh测试框架](../../../test/README.md)。
 
 ## 3.6、特性清单
 
@@ -274,7 +274,7 @@ Kmesh主要功能模块分为：
   - 基于ebpf，在内核协议栈中构筑可编程的全栈流量编排运行时；
   - 基于ebpf的轻量级观测框架，实现E2E运维；
 
-![kmesh-runtime](pics/design/kmesh-runtime.png)
+![kmesh-runtime](../../pics/design/kmesh-runtime.png)
 
 具体实现上：
 
@@ -298,17 +298,17 @@ Kmesh主要功能模块分为：
 
   proto ops重载逻辑：
 
-  ![inet_ops_replace](pics/design/inet_ops_replace.png)
+  ![inet_ops_replace](../../pics/design/inet_ops_replace.png)
 
   延迟建链逻辑：
 
-  ![defer-conn](pics/design/defer-conn.png)
+  ![defer-conn](../../pics/design/defer-conn.png)
 
 ### 3.6.2 kmesh-orchestration
 
 基于ebpf实现L3~L7流量编排，如路由、灰度、负载均衡等；
 
-![kmesh-orchestration](pics/design/kmesh-orchestration.png)
+![kmesh-orchestration](../../pics/design/kmesh-orchestration.png)
 
 #### 3.6.2.1 L4流量编排
 
@@ -345,7 +345,7 @@ Kmesh主要功能模块分为：
 
 - 功能设计：支持tcp_proxy 类型的filter（流量过滤器），设计如图中L4:tcp_prxoy分支处理流程
 
-  ![trafic_manager](pics/design/kmesh_traffic_manager.png)
+  ![trafic_manager](../../pics/design/kmesh_traffic_manager.png)
 
   - 数据面进行消息匹配时，在filter_manager流程匹配当前对应的filter类型，如果是tcp_proxy filter，无需走L7路由治理逻辑，直接走L4治理逻辑，在tcp_proxy_manager中解析该filter下的cluster信息，此处分两种情况：
 
@@ -371,7 +371,7 @@ kmesh管理程序，负责Kmesh生命周期管理、XDS协议对接、观测运�
 
   定义L3~L7的编排模型，通过proto表达，支持与XDS协议兼容；
 
-  ![orchestration-model](pics/design/orchestration-model.png)
+  ![orchestration-model](../../pics/design/orchestration-model.png)
 
 - 编排规则转换成bpf map数据
 
@@ -383,7 +383,7 @@ kmesh管理程序，负责Kmesh生命周期管理、XDS协议对接、观测运�
 
   - proto模型--> proto-c结构
 
-    ![model-to-protoc](pics/design/model-to-protoc.png)
+    ![model-to-protoc](../../pics/design/model-to-protoc.png)
 
   - proto-c数据 --> bpf map
 
@@ -397,7 +397,7 @@ kmesh管理程序，负责Kmesh生命周期管理、XDS协议对接、观测运�
 
     2、数组型：成员val位置替换成outer_map idx， outer_map对应记录存储实际存放数组成员值的inner_map fd，注意这里的数组成员值又分两类：a）普通类型成员，直接存储实际的值；b）string/数据结构，存储每个成员对应的outer_map idx，依次类推；
 
-    ![protoc-to-bpf_map](pics/design/protoc-to-bpf_map.png)
+    ![protoc-to-bpf_map](../../pics/design/protoc-to-bpf_map.png)
 
     1. n_filter_chains访问方式：
 
@@ -435,7 +435,7 @@ kmesh管理程序，负责Kmesh生命周期管理、XDS协议对接、观测运�
   - 模型以protobuf格式定义
   - 支持兼容XDS协议
 
-  具体接口定义参见[Kmesh proto定义](../api);
+  具体接口定义参见[Kmesh proto定义](../../../api);
 
 - kmesh.json
 

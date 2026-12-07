@@ -7,7 +7,7 @@ You can follow the steps below to use enhanced kernel:
 + Download `openEuler 24.03-LTS` image on: <https://repo.openeuler.org/openEuler-24.03-LTS/ISO/>.
 + Install the operation system: Here, we take [VMware](https://www.vmware.com/products/workstation-pro/html.html) for example (you can also use other VM management tools).
 
-    ![](./pics/install_openEuler.png)
+    ![](../pics/install_openEuler.png)
 
     Notice that `openEuler 24.03-LTS`'s kernel version is **6.6.0**. So you should select `其他 Linux 6.x 内核 64位`(`Linux 6.x kernel 64bit`).
 
