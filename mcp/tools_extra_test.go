@@ -26,8 +26,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func ipsecSecret(data map[string][]byte) *corev1.Secret {
@@ -66,6 +70,20 @@ func TestHandleGetIpsecStatus(t *testing.T) {
 		text := res.Content[0].(mcp.TextContent).Text
 		assert.Contains(t, text, `"configured": false`)
 		assert.Contains(t, text, "kmeshctl secret create")
+	})
+
+	t.Run("non-NotFound read error is reported, not treated as missing", func(t *testing.T) {
+		h := newTestHandler(nil, nil, nil)
+		h.cliClient.Kube().(*k8sfake.Clientset).PrependReactor("get", "secrets",
+			func(k8stesting.Action) (bool, runtime.Object, error) {
+				return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "secrets"}, "kmesh-ipsec", nil)
+			})
+		res, err := h.HandleGetIpsecStatus(ctx, makeCallRequest(map[string]any{}))
+		require.NoError(t, err)
+		assert.True(t, res.IsError)
+		text := res.Content[0].(mcp.TextContent).Text
+		assert.Contains(t, text, "forbidden")
+		assert.NotContains(t, text, "kmeshctl secret create")
 	})
 
 	t.Run("malformed ipSec key sets error field", func(t *testing.T) {

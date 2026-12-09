@@ -25,6 +25,7 @@ import (
 
 	"github.com/mark3labs/mcp-go/mcp"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	ctlsecret "kmesh.net/kmesh/ctl/secret"
@@ -57,6 +58,9 @@ func (h *McpHandler) HandleGetIpsecStatus(ctx context.Context, req mcp.CallToolR
 
 	secret, err := h.cliClient.Kube().CoreV1().Secrets(ns).Get(ctx, ctlsecret.SecretName, metav1.GetOptions{})
 	if err != nil {
+		if !apierrors.IsNotFound(err) {
+			return mcp.NewToolResultError(fmt.Sprintf("failed to read IPsec secret %s/%s: %v", ns, ctlsecret.SecretName, err)), nil
+		}
 		out := ipsecStatus{
 			Configured: false,
 			Hint:       "IPsec key not found. Create one with: kmeshctl secret create",
