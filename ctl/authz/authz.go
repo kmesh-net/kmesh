@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -59,10 +58,13 @@ func NewEnableCmd() *cobra.Command {
 		Short:   "Enable xdp authz eBPF program for Kmesh's authz offloading",
 		Example: "kmeshctl authz enable\nkmeshctl authz enable pod1 pod2",
 		Args:    cobra.ArbitraryArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			// If no pod names are given, apply to all kmesh daemon pods.
-			SetAuthzForPods(args, "true")
+			if err := SetAuthzForPods(args, "true"); err != nil {
+				return err
+			}
 			log.Info("Authorization has been enabled.")
+			return nil
 		},
 	}
 	return cmd
@@ -75,9 +77,12 @@ func NewDisableCmd() *cobra.Command {
 		Short:   "Disable xdp authz eBPF program for Kmesh's authz offloading",
 		Example: "kmeshctl authz disable\nkmeshctl authz disable pod1 pod2",
 		Args:    cobra.ArbitraryArgs,
-		Run: func(cmd *cobra.Command, args []string) {
-			SetAuthzForPods(args, "false")
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := SetAuthzForPods(args, "false"); err != nil {
+				return err
+			}
 			log.Info("Authorization has been disabled.")
+			return nil
 		},
 	}
 	return cmd
@@ -90,11 +95,10 @@ func NewStatusCmd() *cobra.Command {
 		Short:   "Display the current authorization status",
 		Example: "kmeshctl authz status\nkmeshctl authz status pod1 pod2",
 		Args:    cobra.ArbitraryArgs,
-		Run: func(cmd *cobra.Command, args []string) {
+		RunE: func(cmd *cobra.Command, args []string) error {
 			cli, err := utils.CreateKubeClient()
 			if err != nil {
-				log.Errorf("failed to create cli client: %v", err)
-				os.Exit(1)
+				return fmt.Errorf("failed to create cli client: %v", err)
 			}
 
 			// Determine which pods to query.
@@ -102,8 +106,7 @@ func NewStatusCmd() *cobra.Command {
 			if len(args) == 0 {
 				podList, err := cli.PodsForSelector(context.TODO(), utils.KmeshNamespace, utils.KmeshLabel)
 				if err != nil {
-					log.Errorf("failed to get kmesh podList: %v", err)
-					os.Exit(1)
+					return fmt.Errorf("failed to get kmesh podList: %v", err)
 				}
 				for _, pod := range podList.Items {
 					podNames = append(podNames, pod.GetName())
@@ -120,16 +123,19 @@ func NewStatusCmd() *cobra.Command {
 			statuses := make([]podStatus, 0, len(podNames))
 
 			// Collect the status for each pod.
+			failedCount := 0
 			for _, podName := range podNames {
 				status, err := fetchAuthzStatus(cli, podName)
 				if err != nil {
 					log.Errorf("failed to get authz status for pod %s: %v", podName, err)
+					failedCount++
 					continue
 				}
 				statuses = append(statuses, podStatus{Pod: podName, Status: status})
 			}
 
 			// Output the results in a table format.
+			out := cmd.OutOrStdout()
 			var buf bytes.Buffer
 			tw := tabwriter.NewWriter(&buf, 0, 0, 2, ' ', 0)
 			fmt.Fprintln(tw, "POD\tAUTHORIZATION STATUS")
@@ -137,74 +143,96 @@ func NewStatusCmd() *cobra.Command {
 				fmt.Fprintf(tw, "%s\t%s\n", s.Pod, s.Status)
 			}
 			tw.Flush()
-			fmt.Print(buf.String())
+			fmt.Fprint(out, buf.String())
+
+			if shouldExitWithError(failedCount, len(podNames)) {
+				return fmt.Errorf("failed to get authz status for all daemon pod(s)")
+			}
+			return nil
 		},
 	}
 	return cmd
 }
 
+// shouldExitWithError reports whether the command should exit non-zero,
+// i.e. when at least one pod was requested and all of them failed.
+func shouldExitWithError(failedCount, totalRequested int) bool {
+	return totalRequested > 0 && failedCount == totalRequested
+}
+
 // SetAuthzForPods applies the authz setting (enable/disable) for the given pod(s).
 // If no pod names are specified, it applies the setting to all kmesh daemon pods.
-func SetAuthzForPods(podNames []string, info string) {
+func SetAuthzForPods(podNames []string, info string) error {
 	cli, err := utils.CreateKubeClient()
 	if err != nil {
-		log.Errorf("failed to create cli client: %v", err)
-		os.Exit(1)
+		return fmt.Errorf("failed to create cli client: %v", err)
 	}
 
+	var targets []string
 	if len(podNames) == 0 {
 		// Apply to all kmesh daemon pods.
 		podList, err := cli.PodsForSelector(context.TODO(), utils.KmeshNamespace, utils.KmeshLabel)
 		if err != nil {
-			log.Errorf("failed to get kmesh podList: %v", err)
-			os.Exit(1)
+			return fmt.Errorf("failed to get kmesh podList: %v", err)
 		}
 		for _, pod := range podList.Items {
-			SetAuthzPerKmeshDaemon(cli, pod.GetName(), info)
+			targets = append(targets, pod.GetName())
 		}
 	} else {
-		// Process for specified pods.
-		for _, podName := range podNames {
-			SetAuthzPerKmeshDaemon(cli, podName, info)
+		targets = podNames
+	}
+
+	failedCount := 0
+	for _, podName := range targets {
+		if err := SetAuthzPerKmeshDaemon(cli, podName, info); err != nil {
+			failedCount++
 		}
 	}
+
+	if shouldExitWithError(failedCount, len(targets)) {
+		return fmt.Errorf("failed to set authz for daemon pod(s)")
+	}
+	return nil
 }
 
 // SetAuthzPerKmeshDaemon sends a POST request to a specific kmesh daemon pod
 // to set the authz flag based on the info parameter ("true" or "false").
-func SetAuthzPerKmeshDaemon(cli kube.CLIClient, podName, info string) {
+func SetAuthzPerKmeshDaemon(cli kube.CLIClient, podName, info string) error {
 	fw, err := utils.CreateKmeshPortForwarder(cli, podName)
 	if err != nil {
 		log.Errorf("failed to create port forwarder for Kmesh daemon pod %s: %v", podName, err)
-		os.Exit(1)
+		return err
 	}
-	if err := fw.Start(); err != nil {
-		log.Errorf("failed to start port forwarder for Kmesh daemon pod %s: %v", podName, err)
-		os.Exit(1)
+	if serr := fw.Start(); serr != nil {
+		log.Errorf("failed to start port forwarder for Kmesh daemon pod %s: %v", podName, serr)
+		return serr
 	}
 	defer fw.Close()
 
 	url := fmt.Sprintf("http://%s%s?enable=%s", fw.Address(), patternAuthz, info)
 
-	req, err := http.NewRequest(http.MethodPost, url, nil)
-	if err != nil {
-		log.Errorf("Error creating request: %v", err)
-		return
+	req, rerr := http.NewRequest(http.MethodPost, url, nil)
+	if rerr != nil {
+		log.Errorf("Error creating request: %v", rerr)
+		return rerr
 	}
 
 	req.Header.Set("Content-Type", "application/json")
 	client := utils.NewAdminHTTPClient()
-	resp, err := client.Do(req)
-	if err != nil {
-		log.Errorf("failed to make HTTP request: %v", err)
-		return
+	resp, herr := client.Do(req)
+	if herr != nil {
+		log.Errorf("failed to make HTTP request: %v", herr)
+		return herr
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Errorf("Error: received status code %d", resp.StatusCode)
-		return
+		err := fmt.Errorf("received status code %d", resp.StatusCode)
+		log.Errorf("Error: %v", err)
+		return err
 	}
+
+	return nil
 }
 
 // fetchAuthzStatus sends a GET request to a specific kmesh daemon pod

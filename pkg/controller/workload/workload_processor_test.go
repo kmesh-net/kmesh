@@ -21,6 +21,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/cilium/ebpf"
 	service_discovery_v3 "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/protobuf/proto"
@@ -756,6 +757,87 @@ func TestLBPolicyUpdate(t *testing.T) {
 	assert.Equal(t, 4, p.bpf.EndpointCount())
 
 	hashNameClean(p)
+}
+
+// A service update that changes the load balancing mode can also change the target port, the waypoint and the VIP
+// in the same update. All of them must reach the bpf maps, together with the endpoint counts of the new mode.
+func TestLBPolicyUpdateWithServiceChanges(t *testing.T) {
+	workloadMap := bpfcache.NewFakeWorkloadMap(t)
+	defer bpfcache.CleanupFakeWorkloadMap(workloadMap)
+
+	p := NewProcessor(workloadMap)
+	defer hashNameClean(p)
+
+	localityLBScope := []workloadapi.LoadBalancing_Scope{workloadapi.LoadBalancing_REGION, workloadapi.LoadBalancing_ZONE, workloadapi.LoadBalancing_SUBZONE}
+	randomLB := createLoadBalancing(workloadapi.LoadBalancing_UNSPECIFIED_MODE, nil)
+	localityLB := createLoadBalancing(workloadapi.LoadBalancing_FAILOVER, localityLBScope)
+
+	newSvc := func(vip, waypoint string, waypointPort, targetPort uint32, lb *workloadapi.LoadBalancing) *workloadapi.Service {
+		svc := common.CreateFakeService("svc1", vip, waypoint, lb)
+		svc.Waypoint.HboneMtlsPort = waypointPort
+		svc.Ports[0].TargetPort = targetPort
+		return svc
+	}
+	handle := func(addrs ...*workloadapi.Address) {
+		res := &service_discovery_v3.DeltaDiscoveryResponse{}
+		for _, addr := range addrs {
+			res.Resources = append(res.Resources, &service_discovery_v3.Resource{Resource: protoconv.MessageToAny(addr)})
+		}
+		assert.NoError(t, p.handleAddressTypeResponse(res))
+	}
+	counts := func(prio0, prio1 uint32) (c [bpfcache.PrioCount]uint32) {
+		c[0], c[1] = prio0, prio1
+		return
+	}
+
+	randomSvc := newSvc("10.240.10.1", "10.240.10.200", 15008, 8080, randomLB)
+	svcId := p.hashName.Hash(randomSvc.ResourceName())
+	checkService := func(svc *workloadapi.Service, endpointCount [bpfcache.PrioCount]uint32) {
+		var sv bpfcache.ServiceValue
+		assert.NoError(t, p.bpf.ServiceLookup(&bpfcache.ServiceKey{ServiceId: svcId}, &sv))
+		assert.Equal(t, uint32(svc.GetLoadBalancing().GetMode()), sv.LbPolicy)
+		assert.Equal(t, endpointCount, sv.EndpointCount)
+		for i, port := range svc.GetPorts() {
+			assert.Equal(t, nets.ConvertPortToBigEndian(port.GetServicePort()), sv.ServicePort[i])
+			assert.Equal(t, nets.ConvertPortToBigEndian(port.GetTargetPort()), sv.TargetPort[i])
+		}
+		assert.True(t, test.EqualIp(sv.WaypointAddr, svc.GetWaypoint().GetAddress().GetAddress()))
+		assert.Equal(t, nets.ConvertPortToBigEndian(svc.GetWaypoint().GetHboneMtlsPort()), sv.WaypointPort)
+	}
+	checkVIP := func(vip string, owned bool) {
+		var fk bpfcache.FrontendKey
+		var fv bpfcache.FrontendValue
+		nets.CopyIpByteFromSlice(&fk.Ip, netip.MustParseAddr(vip).AsSlice())
+		err := p.bpf.FrontendLookup(&fk, &fv)
+		if !owned {
+			assert.ErrorIs(t, err, ebpf.ErrKeyNotExist, "%s must be removed from the frontend map", vip)
+			return
+		}
+		if assert.NoError(t, err, "%s must be in the frontend map", vip) {
+			assert.Equal(t, svcId, fv.UpstreamId)
+		}
+	}
+
+	// wl1 is on this node and gets priority 0 with locality load balancing, wl2 only matches region and zone.
+	wl1 := createWorkload("wl1", "10.244.0.1", os.Getenv("NODE_NAME"), workloadapi.NetworkMode_STANDARD, createLocality("r1", "z1", "s1"), "svc1")
+	wl2 := createWorkload("wl2", "10.244.0.2", "other", workloadapi.NetworkMode_STANDARD, createLocality("r1", "z1", "s2"), "svc1")
+	handle(serviceToAddress(randomSvc), workloadToAddress(wl1), workloadToAddress(wl2))
+	checkService(randomSvc, counts(2, 0))
+	checkVIP("10.240.10.1", true)
+
+	t.Log("random to locality load balancing, with a new target port, waypoint address and port, and VIP")
+	localitySvc := newSvc("10.240.10.2", "10.240.10.201", 15018, 9090, localityLB)
+	handle(serviceToAddress(localitySvc))
+	checkService(localitySvc, counts(1, 1))
+	checkVIP("10.240.10.1", false)
+	checkVIP("10.240.10.2", true)
+
+	t.Log("locality to random load balancing, with a new target port, waypoint address and port, and VIP")
+	randomSvc = newSvc("10.240.10.3", "10.240.10.202", 15028, 9191, randomLB)
+	handle(serviceToAddress(randomSvc))
+	checkService(randomSvc, counts(2, 0))
+	checkVIP("10.240.10.2", false)
+	checkVIP("10.240.10.3", true)
 }
 
 func TestGetServiceByAddress(t *testing.T) {
