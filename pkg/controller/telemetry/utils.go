@@ -316,11 +316,7 @@ func runPrometheusClient(registry *prometheus.Registry) {
 	// ensure not occur matche the same requests as /status/metric panic in unit test
 	mu.Lock()
 	defer mu.Unlock()
-	registry.MustRegister(tcpConnectionOpenedInWorkload, tcpConnectionClosedInWorkload, tcpReceivedBytesInWorkload, tcpSentBytesInWorkload, tcpConnectionTotalRetransInWorkload, tcpConnectionPacketLostInWorkload)
-	registry.MustRegister(tcpConnectionOpenedInService, tcpConnectionClosedInService, tcpReceivedBytesInService, tcpSentBytesInService)
-	registry.MustRegister(tcpConnectionTotalSendBytes, tcpConnectionTotalReceivedBytes, tcpConnectionTotalPacketLost, tcpConnectionTotalRetrans)
-	registry.MustRegister(bpfProgOpDuration, bpfProgOpCount)
-	registry.MustRegister(mapEntryCount, mapCountInNode)
+	registerMetrics(registry)
 
 	http.Handle("/status/metric", promhttp.HandlerFor(registry, promhttp.HandlerOpts{
 		Registry: registry,
@@ -328,6 +324,15 @@ func runPrometheusClient(registry *prometheus.Registry) {
 	if err := http.ListenAndServe(":15020", nil); err != nil {
 		log.Fatalf("start prometheus client port failed: %v", err)
 	}
+}
+
+// registerMetrics registers all kmesh metrics with the registry served on /status/metric.
+func registerMetrics(registry *prometheus.Registry) {
+	registry.MustRegister(tcpConnectionOpenedInWorkload, tcpConnectionClosedInWorkload, tcpReceivedBytesInWorkload, tcpSentBytesInWorkload, tcpConnectionFailedInWorkload, tcpConnectionTotalRetransInWorkload, tcpConnectionPacketLostInWorkload)
+	registry.MustRegister(tcpConnectionOpenedInService, tcpConnectionClosedInService, tcpReceivedBytesInService, tcpSentBytesInService, tcpConnectionFailedInService)
+	registry.MustRegister(tcpConnectionTotalSendBytes, tcpConnectionTotalReceivedBytes, tcpConnectionTotalPacketLost, tcpConnectionTotalRetrans)
+	registry.MustRegister(bpfProgOpDuration, bpfProgOpCount)
+	registry.MustRegister(mapEntryCount, mapCountInNode)
 }
 
 func DeleteWorkloadMetric(workload *workloadapi.Workload) {

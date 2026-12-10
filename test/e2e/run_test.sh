@@ -110,7 +110,7 @@ function setup_istio() {
 	kubectl get crd gateways.gateway.networking.k8s.io &>/dev/null ||
 		{ kubectl kustomize "github.com/kubernetes-sigs/gateway-api/config/crd/experimental?ref=v1.1.0" | kubectl apply -f -; }
 	# install istio CRD
-	helm repo add istio https://istio-release.storage.googleapis.com/charts
+	helm repo add istio https://blob.istio.io/istio-release/charts
 	helm repo update
 	helm install istio-base istio/base -n istio-system --create-namespace
 

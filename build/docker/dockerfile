@@ -5,9 +5,11 @@ FROM openeuler/openeuler:23.09
 
 WORKDIR /kmesh
 
+# kmod, util-linux and iptables all come from the OS repo; skipping the other
+# repos avoids downloading ~30MB of unused metadata on every build.
 RUN \
     --mount=type=cache,target=/var/cache/dnf \
-    yum install -y kmod util-linux iptables && \
+    yum install -y --disablerepo='*' --enablerepo=OS,update kmod util-linux iptables && \
     mkdir -p /usr/share/oncn-mda && \
     mkdir -p /etc/oncn-mda
 
