@@ -28,7 +28,7 @@ jobs:
         run: |
           kubectl get crd gateways.gateway.networking.k8s.io >/dev/null 2>&1 || \
             kubectl kustomize "github.com/kubernetes-sigs/gateway-api/config/crd/experimental?ref=v1.1.0" | kubectl apply -f -
-          helm repo add istio https://istio-release.storage.googleapis.com/charts
+          helm repo add istio https://blob.istio.io/istio-release/charts
           helm repo update
           helm install istio-base istio/base -n istio-system --create-namespace --version "$ISTIO_VERSION"
           helm install istiod istio/istiod -n istio-system --version "$ISTIO_VERSION" \
