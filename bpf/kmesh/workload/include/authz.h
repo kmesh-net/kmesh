@@ -358,7 +358,7 @@ static inline int match_ip_common(struct MatchIpParams *params)
                 break;
             }
 
-            if (bpf_probe_read_kernel(&notIpAddr, sizeof(notIpAddr), &notIpPtrs[i]) != 0) {
+            if (bpf_probe_read_kernel(&notIpAddr, sizeof(notIpAddr), (__u64 *)notIpPtrs + i) != 0) {
                 continue;
             }
 
@@ -390,7 +390,7 @@ static inline int match_ip_common(struct MatchIpParams *params)
                 break;
             }
 
-            if (bpf_probe_read_kernel(&ipAddr, sizeof(ipAddr), &ipPtrs[i]) != 0) {
+            if (bpf_probe_read_kernel(&ipAddr, sizeof(ipAddr), (__u64 *)ipPtrs + i) != 0) {
                 continue;
             }
 
@@ -640,7 +640,7 @@ int policy_check(struct xdp_md *ctx)
         if (!rulesPtr) {
             return XDP_PASS;
         }
-        if (bpf_probe_read_kernel(&rule_addr, sizeof(rule_addr), &rulesPtr[i]) != 0) {
+        if (bpf_probe_read_kernel(&rule_addr, sizeof(rule_addr), (__u64 *)rulesPtr + i) != 0) {
             continue;
         }
 

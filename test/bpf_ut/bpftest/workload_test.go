@@ -256,12 +256,71 @@ func testXDP(t *testing.T) {
 						}
 					},
 				},
+				{
+					name: "5_deny_second_rule_and_ip_matched",
+					setupInUserSpace: func(t *testing.T, coll *ebpf.Collection) {
+						setupXdpAuthzPolicy(t, coll, &security.Authorization{
+							Name:   "bpfut_deny_multi_rule_ip",
+							Action: security.Action_DENY,
+							Rules: []*security.Rule{
+								{Clauses: []*security.Clause{{Matches: []*security.Match{{
+									SourceIps: []*security.Address{{Address: []byte{192, 168, 1, 1}, Length: 32}},
+								}}}}},
+								{Clauses: []*security.Clause{{Matches: []*security.Match{{
+									SourceIps:        []*security.Address{{Address: []byte{192, 168, 0, 1}, Length: 32}, {Address: []byte{10, 0, 0, 15}, Length: 32}},
+									DestinationIps:   []*security.Address{{Address: []byte{10, 2, 0, 1}, Length: 32}, {Address: []byte{10, 1, 0, 15}, Length: 32}},
+									DestinationPorts: []uint32{80},
+								}}}}},
+							},
+						})
+					},
+				},
+				{
+					name: "6_deny_second_not_ip_excluded",
+					setupInUserSpace: func(t *testing.T, coll *ebpf.Collection) {
+						setupXdpAuthzPolicy(t, coll, &security.Authorization{
+							Name:   "bpfut_deny_multi_not_ip",
+							Action: security.Action_DENY,
+							Rules: []*security.Rule{
+								{Clauses: []*security.Clause{{Matches: []*security.Match{{
+									SourceIps:        []*security.Address{{Address: []byte{10, 0, 0, 0}, Length: 8}},
+									NotSourceIps:     []*security.Address{{Address: []byte{192, 168, 0, 1}, Length: 32}, {Address: []byte{10, 0, 0, 15}, Length: 32}},
+									DestinationPorts: []uint32{80},
+								}}}}},
+							},
+						})
+					},
+				},
 			},
 		},
 	}
 
 	for _, tt := range XDPtests {
 		t.Run(tt.objFilename, tt.run())
+	}
+}
+
+func setupXdpAuthzPolicy(t *testing.T, coll *ebpf.Collection, policy *security.Authorization) {
+	setBpfConfig(t, coll, &factory.GlobalBpfConfig{BpfLogLevel: constants.BPF_LOG_DEBUG, AuthzOffload: constants.ENABLED})
+	workload_xdp_registerTailCall(t, coll)
+	workload_setMapsEnv(t, coll)
+	workload, err := bpfWorkload.NewBpfWorkload(&options.BpfConfig{Mode: constants.DualEngineMode, BpfFsPath: constants.BpfFsPath, Cgroup2Path: constants.Cgroup2Path})
+	if err != nil {
+		t.Fatalf("NewBpfWorkload failed: %v", err)
+	}
+	if err := workload.DeserialInit(); err != nil {
+		t.Fatalf("DeserialInit failed: %v", err)
+	}
+	p := controllerWorkload.NewProcessor(bpf2go.KmeshCgroupSockWorkloadMaps{KmWlpolicy: coll.Maps["km_wlpolicy"], KmFrontend: coll.Maps["km_frontend"]})
+	cache := p.GetBpfCache()
+	if err := cache.FrontendUpdate(&bpfcache.FrontendKey{Ip: [16]byte{10, 1, 0, 15}}, &bpfcache.FrontendValue{UpstreamId: 0x01}); err != nil {
+		t.Fatalf("FrontendUpdate failed: %v", err)
+	}
+	if err := cache.WorkloadPolicyUpdate(&bpfcache.WorkloadPolicyKey{WorklodId: 0x01}, &bpfcache.WorkloadPolicyValue{PolicyIds: [4]uint32{1}}); err != nil {
+		t.Fatalf("WorkloadPolicyUpdate failed: %v", err)
+	}
+	if err := maps.AuthorizationUpdate(1, policy); err != nil {
+		t.Fatalf("AuthorizationUpdate failed: %v", err)
 	}
 }
 
