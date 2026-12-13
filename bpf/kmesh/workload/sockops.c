@@ -75,8 +75,10 @@ static inline void extract_skops_to_tuple(struct bpf_sock_ops *skops, struct bpf
     }
 }
 
-static inline void extract_skops_to_tuple_reverse(struct bpf_sock_ops *skops, struct bpf_sock_tuple *tuple_key)
+static inline __u32 extract_skops_to_tuple_reverse(struct bpf_sock_ops *skops, struct bpf_sock_tuple *tuple_key)
 {
+    bpf_memset(tuple_key, 0, sizeof(*tuple_key));
+
     if (skops->family == AF_INET) {
         tuple_key->ipv4.saddr = skops->remote_ip4;
         tuple_key->ipv4.daddr = skops->local_ip4;
@@ -84,22 +86,32 @@ static inline void extract_skops_to_tuple_reverse(struct bpf_sock_ops *skops, st
         tuple_key->ipv4.sport = bpf_ntohs(GET_SKOPS_REMOTE_PORT(skops));
         // local_port is host byteorder
         tuple_key->ipv4.dport = GET_SKOPS_LOCAL_PORT(skops);
+        return IPV4;
     }
     if (skops->family == AF_INET6) {
-        bpf_memcpy(tuple_key->ipv6.saddr, skops->remote_ip6, IPV6_ADDR_LEN);
-        bpf_memcpy(tuple_key->ipv6.daddr, skops->local_ip6, IPV6_ADDR_LEN);
+        __u32 saddr[4];
+        __u32 daddr[4];
+        IP6_COPY(saddr, skops->remote_ip6);
+        IP6_COPY(daddr, skops->local_ip6);
+
+        if (is_ipv4_mapped_addr(daddr) || is_ipv4_mapped_addr(saddr)) {
+            tuple_key->ipv4.saddr = saddr[3];
+            tuple_key->ipv4.daddr = daddr[3];
+            // remote_port is network byteorder, need to ntohs
+            tuple_key->ipv4.sport = bpf_ntohs(GET_SKOPS_REMOTE_PORT(skops));
+            // local_port is host byteorder
+            tuple_key->ipv4.dport = GET_SKOPS_LOCAL_PORT(skops);
+            return IPV4;
+        }
+        IP6_COPY(tuple_key->ipv6.saddr, saddr);
+        IP6_COPY(tuple_key->ipv6.daddr, daddr);
         // remote_port is network byteorder, need to ntohs
         tuple_key->ipv6.sport = bpf_ntohs(GET_SKOPS_REMOTE_PORT(skops));
         // local_port is host byteorder
         tuple_key->ipv6.dport = GET_SKOPS_LOCAL_PORT(skops);
+        return IPV6;
     }
-
-    if (is_ipv4_mapped_addr(tuple_key->ipv6.daddr) || is_ipv4_mapped_addr(tuple_key->ipv6.saddr)) {
-        tuple_key->ipv4.saddr = tuple_key->ipv6.saddr[3];
-        tuple_key->ipv4.daddr = tuple_key->ipv6.daddr[3];
-        tuple_key->ipv4.sport = tuple_key->ipv6.sport;
-        tuple_key->ipv4.dport = tuple_key->ipv6.dport;
-    }
+    return IPV4;
 }
 
 // clean map_of_auth_result
@@ -130,11 +142,7 @@ static inline void auth_ip_tuple(struct bpf_sock_ops *skops)
     // During the auth, src must set the client info and dst set
     // the server info when we transmitted to the kmesh auth info.
     // In this way, auth can be performed normally.
-    extract_skops_to_tuple_reverse(skops, &(*msg).tuple);
-    (*msg).type = (skops->family == AF_INET) ? IPV4 : IPV6;
-    if (is_ipv4_mapped_addr(skops->local_ip6)) {
-        (*msg).type = IPV4;
-    }
+    (*msg).type = extract_skops_to_tuple_reverse(skops, &(*msg).tuple);
     bpf_ringbuf_submit(msg, 0);
 }
 
