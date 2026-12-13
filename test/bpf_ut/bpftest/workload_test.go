@@ -653,6 +653,96 @@ func testSockOps(t *testing.T) {
 						}
 					},
 				},
+				{
+					name: "BPF_SOCK_OPS_STATE_CB__clean_auth_map_ipv4_mapped",
+					workFunc: func(t *testing.T, cgroupPath, objFilePath string) {
+						localIP := get_local_ipv4(t)
+						clientPort := 12346
+						serverPort := 54322
+						serverSocket := localIP + ":" + strconv.Itoa(serverPort)
+
+						// mount cgroup2
+						mount_cgroup2(t, cgroupPath)
+						defer syscall.Unmount(cgroupPath, 0)
+
+						// load the eBPF program
+						coll, lk := load_bpf_2_cgroup(t, objFilePath, cgroupPath)
+						defer coll.Close()
+						defer lk.Close()
+
+						// Set the BPF configuration
+						setBpfConfig(t, coll, &factory.GlobalBpfConfig{
+							BpfLogLevel:  constants.BPF_LOG_DEBUG,
+							AuthzOffload: constants.DISABLED,
+						})
+						startLogReader(coll)
+
+						// Insert the zero-padded IPv4 tuple key written by XDP/userspace RBAC for
+						// the inbound connection (src=client, dst=server, ports in host byte order).
+						mapOfAuth, ok := coll.Maps["km_auth_res"]
+						if !ok {
+							t.Fatal("Failed to get km_auth_res map from collection")
+						}
+						key := make([]byte, auth.TUPLE_LEN)
+						copy(key[0:4], net.ParseIP(localIP).To4())
+						copy(key[4:8], net.ParseIP(localIP).To4())
+						binary.NativeEndian.PutUint16(key[8:10], uint16(clientPort))
+						binary.NativeEndian.PutUint16(key[10:12], uint16(serverPort))
+						if err := mapOfAuth.Update(key, uint32(1), ebpf.UpdateAny); err != nil {
+							t.Fatalf("Failed to update km_auth_res map: %v", err)
+						}
+
+						// Mark localIP as Kmesh-managed
+						enableAddr := constants.ControlCommandIp4 + ":" + strconv.Itoa(int(constants.OperEnableControl))
+						(&net.Dialer{
+							LocalAddr: &net.TCPAddr{
+								IP:   net.ParseIP(localIP),
+								Port: clientPort,
+							},
+							Timeout: 2 * time.Second,
+						}).Dial("tcp4", enableAddr)
+
+						// Listen on a dual-stack AF_INET6 socket (::) so the accepted server socket
+						// receives IPv4-mapped IPv6 addresses (::ffff:<localIP>) in sockops.
+						listener, err := net.Listen("tcp", ":"+strconv.Itoa(serverPort))
+						if err != nil {
+							t.Fatalf("Failed to start dual-stack TCP server: %v", err)
+						}
+						defer listener.Close()
+
+						acceptDone := make(chan struct{})
+						go func() {
+							defer close(acceptDone)
+							srvConn, err := listener.Accept()
+							if err == nil {
+								srvConn.Close()
+							}
+						}()
+
+						conn, err := (&net.Dialer{
+							LocalAddr: &net.TCPAddr{
+								IP:   net.ParseIP(localIP),
+								Port: clientPort,
+							},
+							Timeout: 2 * time.Second,
+						}).Dial("tcp4", serverSocket)
+						if err != nil {
+							t.Fatalf("Failed to connect to dual-stack server: %v", err)
+						}
+						conn.Close()
+						<-acceptDone
+
+						time.Sleep(1 * time.Second)
+
+						var value uint32
+						err = mapOfAuth.Lookup(key, &value)
+						if err == nil {
+							t.Fatalf("km_auth_res map entry was not deleted for IPv4-mapped IPv6 socket")
+						} else if !errors.Is(err, ebpf.ErrKeyNotExist) {
+							t.Fatalf("Unexpected error when looking up km_auth_res map: %v", err)
+						}
+					},
+				},
 			},
 		},
 	}
