@@ -106,3 +106,38 @@ int test2_check(const struct xdp_md *ctx)
     check_xdp_packet(ctx, &exp_status_code, NULL, NULL, NULL, NULL, 0);
     test_finish();
 }
+
+#define XDP_AUTHZ_TEST(prefix, test_name, exp_code)                                                                    \
+    PKTGEN("xdp", test_name)                                                                                           \
+    int prefix##_pktgen(struct xdp_md *ctx)                                                                            \
+    {                                                                                                                  \
+        const struct iphdr l3 = {                                                                                      \
+            .version = 4,                                                                                              \
+            .ihl = 5,                                                                                                  \
+            .tot_len = 40,                                                                                             \
+            .id = 0x5438,                                                                                              \
+            .frag_off = bpf_htons(IP_DF),                                                                              \
+            .ttl = 64,                                                                                                 \
+            .protocol = IPPROTO_TCP,                                                                                   \
+            .saddr = SRC_IP,                                                                                           \
+            .daddr = DEST_IP,                                                                                          \
+        };                                                                                                             \
+        return build_xdp_packet(ctx, NULL, &l3, NULL, NULL, 0);                                                        \
+    }                                                                                                                  \
+    JUMP("xdp", test_name)                                                                                             \
+    int prefix##_jump(struct xdp_md *ctx)                                                                              \
+    {                                                                                                                  \
+        bpf_tail_call(ctx, &entry_call_map, 0);                                                                        \
+        return TEST_ERROR;                                                                                             \
+    }                                                                                                                  \
+    CHECK("xdp", test_name)                                                                                            \
+    int prefix##_check(const struct xdp_md *ctx)                                                                       \
+    {                                                                                                                  \
+        const __u32 exp_status_code = exp_code;                                                                        \
+        test_init();                                                                                                   \
+        check_xdp_packet(ctx, &exp_status_code, NULL, NULL, NULL, NULL, 0);                                            \
+        test_finish();                                                                                                 \
+    }
+
+XDP_AUTHZ_TEST(test3, "5_deny_second_rule_and_ip_matched", XDP_DROP)
+XDP_AUTHZ_TEST(test4, "6_deny_second_not_ip_excluded", XDP_PASS)
