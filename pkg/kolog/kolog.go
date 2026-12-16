@@ -106,9 +106,7 @@ func KmeshModuleLog(stopCh <-chan struct{}) {
 			log.Errorf("open /dev/kmsg failed: %v, Failed to read ko log", err)
 			return
 		}
-		defer func() {
-			_ = file.Close()
-		}()
+		defer file.Close()
 
 		scanner := bufio.NewScanner(file)
 		for {
