@@ -37,6 +37,10 @@ func getBootTime() (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
+	defer func() {
+		_ = data.Close()
+	}()
+
 	scanner := bufio.NewScanner(data)
 	for scanner.Scan() {
 		line := scanner.Text()
