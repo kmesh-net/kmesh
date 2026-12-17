@@ -135,16 +135,27 @@ func updateMaglevTable(backendIDs []uint32, clusterName string) error {
 		return fmt.Errorf("updating backends of cluster %v : %w", clusterName, err)
 	}
 
-	if len(clusterName) > ClusterNameMaxLen {
-		clusterName = clusterName[:ClusterNameMaxLen]
-	}
-	var maglevKey [ClusterNameMaxLen]byte
-	copy(maglevKey[:], []byte(clusterName))
-
-	if err := outer.Update(maglevKey, uint32(inner.FD()), 0); err != nil {
+	if err := outer.Update(maglevKey(clusterName), uint32(inner.FD()), 0); err != nil {
 		return fmt.Errorf("updating cluster %v: %w", clusterName, err)
 	}
 	return nil
+}
+
+// DeleteLB removes the maglev table of the cluster from the outer map.
+func DeleteLB(clusterName string) error {
+	if outer == nil {
+		return nil
+	}
+	if err := outer.Delete(maglevKey(clusterName)); err != nil && !errors.Is(err, ebpf.ErrKeyNotExist) {
+		return fmt.Errorf("deleting cluster %v: %w", clusterName, err)
+	}
+	return nil
+}
+
+func maglevKey(clusterName string) [ClusterNameMaxLen]byte {
+	var key [ClusterNameMaxLen]byte
+	copy(key[:], clusterName)
+	return key
 }
 
 func getOffsetAndSkip(address string, m uint64) (uint64, uint64) {
