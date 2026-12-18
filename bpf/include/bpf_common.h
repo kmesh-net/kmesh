@@ -266,13 +266,21 @@ static inline bool sock_conn_from_sim(struct __sk_buff *skb)
     if (bpf_ntohs(dst_port) != ENABLE_KMESH_PORT && bpf_ntohs(dst_port) != DISABLE_KMESH_PORT)
         return false;
 
-    if (skb->protocol == AF_INET)
-        return bpf_ntohl(skb->remote_ip4) == CONTROL_CMD_IP;
-    // If directly read skb->remote_ip6. bpf prog load would fail with permission denied.
-    __u32 remote_ip6[4] = {0};
-    bpf_skb_load_bytes(skb, offsetof(struct __sk_buff, remote_ip6), &remote_ip6, sizeof(remote_ip6));
+    if (skb->family == AF_INET) {
+        __u32 remote_ip4 = skb->remote_ip4;
+        /* Prevent LLVM from tail-merging this ctx load with sk->dst_ip6[3] via a modified ctx ptr */
+        asm volatile("" : "+r"(remote_ip4));
+        return bpf_ntohl(remote_ip4) == CONTROL_CMD_IP;
+    }
+
+    struct bpf_sock *sk = skb->sk;
+    if (!sk)
+        return false;
+    __u32 remote_ip6[4];
+    IP6_COPY(remote_ip6, sk->dst_ip6);
     return (
-        remote_ip6[0] == 0 && remote_ip6[1] == 0 && remote_ip6[2] == 0 && bpf_ntohl(remote_ip6[3]) == CONTROL_CMD_IP);
+        remote_ip6[0] == 0 && remote_ip6[1] == 0 && remote_ip6[2] == 0
+        && bpf_ntohl(remote_ip6[3]) == CONTROL_CMD_IP);
 }
 
 static inline bool conn_from_sim(struct bpf_sock_ops *skops, __u32 ip, __u16 port)
