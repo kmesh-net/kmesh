@@ -11,5 +11,6 @@
 | Xin Liu       | [bitcoffeeiux](https://github.com/bitcoffeeiux)         | Huawei      |
 | Zhencheng Lee | [LiZhencheng9527](https://github.com/LiZhencheng9527)   | Huawei      |
 | Zengzeng Yao  | [YaoZengzeng](https://github.com/YaoZengzeng)           | Huawei      |
+| Yash Israni   | [yashisrani](https://github.com/yashisrani)             | Independent |
 
 ## Emeritus
