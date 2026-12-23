@@ -65,4 +65,28 @@ func TestWildcardStringMatch(t *testing.T) {
 	}) {
 		t.Errorf("exact namespace matched a different namespace")
 	}
+
+	// A StringMatch with no match type set only matches the empty string.
+	noType := []*security.StringMatch{{}}
+	if internalMatchPrincipal("cluster.local/ns/app/sa/web", noType) {
+		t.Errorf("typeless principal matched a non-empty identity")
+	}
+	if !internalMatchNamespace("", noType) {
+		t.Errorf("typeless namespace did not match the empty namespace")
+	}
+	if !internalMatchNamespace("app", []*security.StringMatch{
+		{MatchType: &security.StringMatch_Prefix{Prefix: "ap"}},
+	}) {
+		t.Errorf("prefix namespace did not match")
+	}
+	if !internalMatchNamespace("app", []*security.StringMatch{
+		{MatchType: &security.StringMatch_Suffix{Suffix: "pp"}},
+	}) {
+		t.Errorf("suffix namespace did not match")
+	}
+	if !internalMatchPrincipal("cluster.local/ns/app/sa/web", []*security.StringMatch{
+		{MatchType: &security.StringMatch_Exact{Exact: "cluster.local/ns/app/sa/web"}},
+	}) {
+		t.Errorf("exact principal did not match")
+	}
 }
