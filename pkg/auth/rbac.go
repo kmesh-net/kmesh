@@ -424,20 +424,27 @@ func internalMatchDstPort(checkDstPort uint32, dstPorts []uint32) bool {
 	return false
 }
 
+// matchStringMatch matches value against a single StringMatch. It switches
+// on the oneof type rather than field length: Istio converts a wildcard "*"
+// principal/namespace into an empty suffix, which must match everything,
+// while an empty exact value only matches the empty string.
+func matchStringMatch(value string, match *security.StringMatch) bool {
+	switch match.GetMatchType().(type) {
+	case *security.StringMatch_Prefix:
+		return strings.HasPrefix(value, match.GetPrefix())
+	case *security.StringMatch_Suffix:
+		return strings.HasSuffix(value, match.GetSuffix())
+	case *security.StringMatch_Exact:
+		return value == match.GetExact()
+	default:
+		return len(value) == 0
+	}
+}
+
 func internalMatchPrincipal(srcId string, principals []*security.StringMatch) bool {
 	srcId = strings.TrimPrefix(srcId, SPIFFE_PREFIX)
-	m := false
 	for _, principal := range principals {
-		if len(principal.GetPrefix()) > 0 {
-			m = strings.HasPrefix(srcId, principal.GetPrefix())
-		} else if len(principal.GetSuffix()) > 0 {
-			m = strings.HasSuffix(srcId, principal.GetSuffix())
-		} else if len(principal.GetExact()) > 0 {
-			m = srcId == principal.GetExact()
-		} else {
-			m = len(srcId) == 0
-		}
-		if m {
+		if matchStringMatch(srcId, principal) {
 			return true
 		}
 	}
@@ -445,18 +452,8 @@ func internalMatchPrincipal(srcId string, principals []*security.StringMatch) bo
 }
 
 func internalMatchNamespace(srcNs string, namespaces []*security.StringMatch) bool {
-	m := false
 	for _, ns := range namespaces {
-		if len(ns.GetPrefix()) > 0 {
-			m = strings.HasPrefix(srcNs, ns.GetPrefix())
-		} else if len(ns.GetSuffix()) > 0 {
-			m = strings.HasSuffix(srcNs, ns.GetSuffix())
-		} else if len(ns.GetExact()) > 0 {
-			m = srcNs == ns.GetExact()
-		} else {
-			m = len(srcNs) == 0
-		}
-		if m {
+		if matchStringMatch(srcNs, ns) {
 			return true
 		}
 	}
