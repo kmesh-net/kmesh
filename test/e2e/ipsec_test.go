@@ -389,7 +389,7 @@ func TestIPsec(t *testing.T) {
 			echoParams := DeployParams{
 				Name:          "echo-1",
 				AppLabel:      "echo-1",
-				Image:         "gcr.io/istio-testing/app:latest",
+				Image:         "docker.io/istio/app:latest",
 				SvcPort:       80,
 				TargetPort:    8080,
 				ContainerPort: 8080,
@@ -473,7 +473,7 @@ func TestIPsec(t *testing.T) {
 			echoParams := DeployParams{
 				Name:          "echo-2",
 				AppLabel:      "echo-2",
-				Image:         "gcr.io/istio-testing/app:latest",
+				Image:         "docker.io/istio/app:latest",
 				SvcPort:       80,
 				TargetPort:    8080,
 				ContainerPort: 8080,
