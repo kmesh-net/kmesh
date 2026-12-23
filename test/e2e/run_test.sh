@@ -433,7 +433,7 @@ if [[ ${DEBUG:-false} == "true" ]]; then
 	capture_pod_logs &
 fi
 
-cmd="go test -v -tags=integ $ROOT_DIR/test/e2e/... -istio.test.kube.loadbalancer=false -istio.test.hub=docker.io/istio ${PARAMS[*]}"
+cmd="go test -v -tags=integ $ROOT_DIR/test/e2e/... -istio.test.kube.loadbalancer=false -istio.test.hub=docker.io/istio -istio.test.tag=$ISTIO_VERSION ${PARAMS[*]}"
 
 set +e
 bash -c "$cmd"
