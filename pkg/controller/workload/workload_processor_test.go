@@ -933,3 +933,50 @@ func TestLocalityLBWithNilLocalityInfo(t *testing.T) {
 
 	hashNameClean(p)
 }
+
+// A node that has not seen a workload of its own has no locality yet. Switching a
+// service to a locality mode there used to dereference a nil LocalityInfo.
+func TestLBPolicyUpdateLocalityNotSet(t *testing.T) {
+	workloadMap := bpfcache.NewFakeWorkloadMap(t)
+	defer bpfcache.CleanupFakeWorkloadMap(workloadMap)
+
+	p := NewProcessor(workloadMap)
+	defer hashNameClean(p)
+
+	scopes := []workloadapi.LoadBalancing_Scope{
+		workloadapi.LoadBalancing_REGION,
+		workloadapi.LoadBalancing_ZONE,
+		workloadapi.LoadBalancing_SUBZONE,
+	}
+	randomSvc := common.CreateFakeService("svc1", "10.240.10.1", "10.240.10.200",
+		createLoadBalancing(workloadapi.LoadBalancing_UNSPECIFIED_MODE, nil))
+	llbSvc := common.CreateFakeService("svc1", "10.240.10.1", "10.240.10.200",
+		createLoadBalancing(workloadapi.LoadBalancing_FAILOVER, scopes))
+
+	// Both backends are on another node, so SetLocality never runs.
+	wl1 := createWorkload("wl1", "10.244.0.1", "other", workloadapi.NetworkMode_STANDARD, createLocality("r1", "z1", "s1"), "svc1")
+	wl2 := createWorkload("wl2", "10.244.0.2", "other", workloadapi.NetworkMode_STANDARD, createLocality("r2", "z2", "s2"), "svc1")
+	backendUid := []uint32{p.hashName.Hash(wl1.GetUid()), p.hashName.Hash(wl2.GetUid())}
+
+	res1 := &service_discovery_v3.DeltaDiscoveryResponse{}
+	for _, addr := range []*workloadapi.Address{serviceToAddress(randomSvc), workloadToAddress(wl1), workloadToAddress(wl2)} {
+		res1.Resources = append(res1.Resources, &service_discovery_v3.Resource{
+			Resource: protoconv.MessageToAny(addr),
+		})
+	}
+	assert.NoError(t, p.handleAddressTypeResponse(res1))
+	assert.Nil(t, p.locality.LocalityInfo)
+
+	// The service picks up a locality mode, this is the update that used to panic.
+	res2 := &service_discovery_v3.DeltaDiscoveryResponse{}
+	res2.Resources = append(res2.Resources, &service_discovery_v3.Resource{
+		Resource: protoconv.MessageToAny(serviceToAddress(llbSvc)),
+	})
+	assert.NoError(t, p.handleAddressTypeResponse(res2))
+
+	// Locality is still unknown, so both backends stay in the highest priority group.
+	assert.Nil(t, p.locality.LocalityInfo)
+	checkServiceMap(t, p, p.hashName.Hash(llbSvc.ResourceName()), llbSvc, 0, 2)
+	checkEndpointMap(t, p, llbSvc, backendUid)
+	assert.Equal(t, 2, p.bpf.EndpointCount())
+}

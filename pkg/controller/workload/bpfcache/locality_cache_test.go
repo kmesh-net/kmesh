@@ -178,3 +178,34 @@ func TestCalcLocalityLBPrio(t *testing.T) {
 		})
 	}
 }
+
+func TestCalcLocalityLBPrioLocalityNotSet(t *testing.T) {
+	localityCache := NewLocalityCache()
+	remote := &workloadapi.Workload{
+		Locality: &workloadapi.Locality{
+			Region:  "region2",
+			Zone:    "zone2",
+			Subzone: "subzone2",
+		},
+		Node:      "node2",
+		Network:   "network2",
+		ClusterId: "cluster2",
+	}
+	scopes := []workloadapi.LoadBalancing_Scope{
+		workloadapi.LoadBalancing_REGION,
+		workloadapi.LoadBalancing_ZONE,
+		workloadapi.LoadBalancing_SUBZONE,
+	}
+
+	// No workload on this node has been seen yet, so there is nothing to rank against.
+	assert.Nil(t, localityCache.LocalityInfo)
+	assert.Equal(t, uint32(0), localityCache.CalcLocalityLBPrio(remote, scopes))
+
+	// Once the locality is known the same workload gets ranked normally.
+	localityCache.SetLocality("node1", "cluster1", "network1", &workloadapi.Locality{
+		Region:  "region1",
+		Zone:    "zone1",
+		Subzone: "subzone1",
+	})
+	assert.Equal(t, uint32(3), localityCache.CalcLocalityLBPrio(remote, scopes))
+}
