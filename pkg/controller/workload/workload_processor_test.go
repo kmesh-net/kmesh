@@ -840,6 +840,44 @@ func TestLBPolicyUpdateWithServiceChanges(t *testing.T) {
 	checkVIP("10.240.10.3", true)
 }
 
+// Only the HBONE port of a waypoint service is sent to KmeshWaypointPort. The service name does not matter.
+func TestWaypointTargetPort(t *testing.T) {
+	workloadMap := bpfcache.NewFakeWorkloadMap(t)
+	defer bpfcache.CleanupFakeWorkloadMap(workloadMap)
+
+	p := NewProcessor(workloadMap)
+	defer hashNameClean(p)
+
+	appPorts := []*workloadapi.Port{{ServicePort: 80, TargetPort: 8080}}
+	waypointPorts := []*workloadapi.Port{{ServicePort: 15021, TargetPort: 15021}, {ServicePort: 15008, TargetPort: 15008}}
+	tests := []struct {
+		name, namespace, vip string
+		ports                []*workloadapi.Port
+		wantTargetPorts      []uint32
+	}{
+		{"waypoint-metrics", "default", "10.240.10.1", appPorts, []uint32{8080}},
+		{"echo", "waypoint-demo", "10.240.10.2", appPorts, []uint32{8080}},
+		{"waypoint", "default", "10.240.10.3", waypointPorts, []uint32{15021, KmeshWaypointPort}},
+		{"gw-custom", "default", "10.240.10.4", waypointPorts, []uint32{15021, KmeshWaypointPort}},
+		{"hbone-only", "default", "10.240.10.5", []*workloadapi.Port{{ServicePort: 15008, TargetPort: 15008}}, []uint32{15008}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.namespace+"/"+tt.name, func(t *testing.T) {
+			svc := common.CreateFakeService(tt.name, tt.vip, "", createLoadBalancing(workloadapi.LoadBalancing_UNSPECIFIED_MODE, nil))
+			svc.Namespace = tt.namespace
+			svc.Hostname = tt.name + "." + tt.namespace + ".svc.cluster.local"
+			svc.Ports = tt.ports
+			assert.NoError(t, p.handleService(svc))
+
+			var sv bpfcache.ServiceValue
+			assert.NoError(t, p.bpf.ServiceLookup(&bpfcache.ServiceKey{ServiceId: p.hashName.Hash(svc.ResourceName())}, &sv))
+			for i, want := range tt.wantTargetPorts {
+				assert.Equal(t, nets.ConvertPortToBigEndian(want), sv.TargetPort[i])
+			}
+		})
+	}
+}
+
 func TestGetServiceByAddress(t *testing.T) {
 	t.Run("test get service in serviceCache", func(t *testing.T) {
 		workloadMap := bpfcache.NewFakeWorkloadMap(t)
