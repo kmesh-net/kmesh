@@ -48,7 +48,18 @@ func (r *upstreamResolver) Resolve(req *dns.Msg) (*dns.Msg, error) {
 
 	for _, upstream := range r.upstreams {
 		resp, _, err := r.Exchange(req, upstream)
-		if err != nil || resp == nil {
+		if err == nil && resp != nil && resp.Truncated && (r.Client.Net == "" || r.Client.Net == "udp" || r.Client.Net == "udp4" || r.Client.Net == "udp6") {
+			// A and AAAA queries share this client, so change only a local copy.
+			tcpClient := *r.Client
+			tcpClient.Net = "tcp"
+			if r.Client.Net == "udp4" {
+				tcpClient.Net = "tcp4"
+			} else if r.Client.Net == "udp6" {
+				tcpClient.Net = "tcp6"
+			}
+			resp, _, err = tcpClient.Exchange(req, upstream)
+		}
+		if err != nil || resp == nil || resp.Truncated {
 			continue
 		}
 
