@@ -17,7 +17,13 @@
 package monitoring
 
 import (
+	"bytes"
+	"fmt"
+	"reflect"
+	"strings"
 	"testing"
+
+	"kmesh.net/kmesh/pkg/kube"
 )
 
 func TestGetKmeshDaemonPod(t *testing.T) {
@@ -51,5 +57,77 @@ func TestNewCmd(t *testing.T) {
 		if cmd.Flags().Lookup(name) == nil {
 			t.Errorf("--%s flag not defined", name)
 		}
+	}
+}
+
+func TestApplyToAllDaemons(t *testing.T) {
+	flags := triggers{accesslog: "disable"}
+
+	tests := []struct {
+		name     string
+		podNames []string
+		failOn   map[string]bool
+		wantErr  string
+	}{
+		{
+			name:     "every daemon succeeds",
+			podNames: []string{"kmesh-aaa", "kmesh-bbb", "kmesh-ccc"},
+		},
+		{
+			name:     "a failing daemon does not stop the rest",
+			podNames: []string{"kmesh-aaa", "kmesh-bbb", "kmesh-ccc"},
+			failOn:   map[string]bool{"kmesh-bbb": true},
+			wantErr:  "failed to update 1 of 3 kmesh daemons: kmesh-bbb",
+		},
+		{
+			name:     "every failing daemon is reported",
+			podNames: []string{"kmesh-aaa", "kmesh-bbb", "kmesh-ccc"},
+			failOn:   map[string]bool{"kmesh-aaa": true, "kmesh-ccc": true},
+			wantErr:  "failed to update 2 of 3 kmesh daemons: kmesh-aaa, kmesh-ccc",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var visited []string
+			original := setObservability
+			setObservability = func(cli kube.CLIClient, podName, info, observablityType, pattern string) error {
+				visited = append(visited, podName)
+				if tt.failOn[podName] {
+					return fmt.Errorf("received status code 501")
+				}
+				return nil
+			}
+			defer func() { setObservability = original }()
+
+			cmd := NewCmd()
+			var stderr bytes.Buffer
+			cmd.SetErr(&stderr)
+
+			err := applyToAllDaemons(cmd, nil, tt.podNames, flags)
+
+			if !reflect.DeepEqual(visited, tt.podNames) {
+				t.Errorf("visited %v, want every daemon %v", visited, tt.podNames)
+			}
+
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("got error %v, want nil", err)
+				}
+				return
+			}
+
+			if err == nil {
+				t.Fatalf("got nil error, want %q", tt.wantErr)
+			}
+			if err.Error() != tt.wantErr {
+				t.Errorf("got error %q, want %q", err, tt.wantErr)
+			}
+			for podName := range tt.failOn {
+				if !strings.Contains(stderr.String(), podName) {
+					t.Errorf("stderr %q does not mention failing daemon %s", stderr.String(), podName)
+				}
+			}
+		})
 	}
 }

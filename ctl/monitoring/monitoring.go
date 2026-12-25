@@ -85,70 +85,92 @@ kmeshctl monitoring --all enable/disable`,
 	return cmd
 }
 
+// setObservability is indirected so that the fan-out over all daemons can be
+// tested without a cluster.
+var setObservability = SetObservabilityPerKmeshDaemon
+
+// triggers holds the enable/disable value given for each flag. An empty value
+// means the flag was not set.
+type triggers struct {
+	all               string
+	accesslog         string
+	workloadMetrics   string
+	connectionMetrics string
+}
+
+func (t triggers) none() bool {
+	return t.all == "" && t.accesslog == "" && t.workloadMetrics == "" && t.connectionMetrics == ""
+}
+
+// apply sets every requested trigger on a single daemon.
+func (t triggers) apply(cli kube.CLIClient, podName string) error {
+	for _, s := range []struct {
+		value   string
+		name    string
+		pattern string
+	}{
+		{t.all, MONITORING, patternMonitoring},
+		{t.accesslog, ACCESSLOG, patternAccesslog},
+		{t.workloadMetrics, WORKLOAD, patternWorkloadMetrics},
+		{t.connectionMetrics, CONNECTION, patternConnectionMetrics},
+	} {
+		if s.value == "" {
+			continue
+		}
+		if err := setObservability(cli, podName, s.value, s.name, s.pattern); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func ControlMonitoring(cmd *cobra.Command, args []string) error {
 	client, err := utils.CreateKubeClient()
 	if err != nil {
 		return fmt.Errorf("failed to create cli client: %v", err)
 	}
-	accesslogFlag, _ := cmd.Flags().GetString("accesslog")
-	allFlag, _ := cmd.Flags().GetString("all")
-	workloadMetricsFlag, _ := cmd.Flags().GetString("workloadMetrics")
-	connectionMetricsFlag, _ := cmd.Flags().GetString("connectionMetrics")
-	if accesslogFlag == "" && allFlag == "" && workloadMetricsFlag == "" && connectionMetricsFlag == "" {
+
+	var t triggers
+	t.accesslog, _ = cmd.Flags().GetString("accesslog")
+	t.all, _ = cmd.Flags().GetString("all")
+	t.workloadMetrics, _ = cmd.Flags().GetString("workloadMetrics")
+	t.connectionMetrics, _ = cmd.Flags().GetString("connectionMetrics")
+	if t.none() {
 		return fmt.Errorf("no parameters. Need --accesslog, --workloadMetrics, --connectionMetrics or --all")
 	}
 
-	podName, hasKmeshPod := getKmeshDaemonPod(args)
-	if hasKmeshPod {
-		// Processes triggers for specified kmesh daemon.
-		if allFlag != "" {
-			if err := SetObservabilityPerKmeshDaemon(client, podName, allFlag, MONITORING, patternMonitoring); err != nil {
-				return err
-			}
+	// Processes triggers for specified kmesh daemon.
+	if podName, hasKmeshPod := getKmeshDaemonPod(args); hasKmeshPod {
+		return t.apply(client, podName)
+	}
+
+	// Perform operations on all kmesh daemons.
+	podList, err := client.PodsForSelector(context.TODO(), utils.KmeshNamespace, utils.KmeshLabel)
+	if err != nil {
+		return fmt.Errorf("failed to get kmesh podList: %v", err)
+	}
+	podNames := make([]string, 0, len(podList.Items))
+	for _, pod := range podList.Items {
+		podNames = append(podNames, pod.GetName())
+	}
+	return applyToAllDaemons(cmd, client, podNames, t)
+}
+
+// applyToAllDaemons keeps going after a daemon fails, so that one unreachable
+// node does not leave the rest of the cluster unconfigured, and reports which
+// daemons were missed.
+func applyToAllDaemons(cmd *cobra.Command, cli kube.CLIClient, podNames []string, t triggers) error {
+	var failed []string
+	for _, podName := range podNames {
+		if err := t.apply(cli, podName); err != nil {
+			failed = append(failed, podName)
+			fmt.Fprintf(cmd.ErrOrStderr(), "%s: %v\n", podName, err)
 		}
-		if accesslogFlag != "" {
-			if err := SetObservabilityPerKmeshDaemon(client, podName, accesslogFlag, ACCESSLOG, patternAccesslog); err != nil {
-				return err
-			}
-		}
-		if workloadMetricsFlag != "" {
-			if err := SetObservabilityPerKmeshDaemon(client, podName, workloadMetricsFlag, WORKLOAD, patternWorkloadMetrics); err != nil {
-				return err
-			}
-		}
-		if connectionMetricsFlag != "" {
-			if err := SetObservabilityPerKmeshDaemon(client, podName, connectionMetricsFlag, CONNECTION, patternConnectionMetrics); err != nil {
-				return err
-			}
-		}
-	} else {
-		// Perform operations on all kmesh daemons.
-		podList, err := client.PodsForSelector(context.TODO(), utils.KmeshNamespace, utils.KmeshLabel)
-		if err != nil {
-			return fmt.Errorf("failed to get kmesh podList: %v", err)
-		}
-		for _, pod := range podList.Items {
-			if allFlag != "" {
-				if err := SetObservabilityPerKmeshDaemon(client, pod.GetName(), allFlag, MONITORING, patternMonitoring); err != nil {
-					return err
-				}
-			}
-			if accesslogFlag != "" {
-				if err := SetObservabilityPerKmeshDaemon(client, pod.GetName(), accesslogFlag, ACCESSLOG, patternAccesslog); err != nil {
-					return err
-				}
-			}
-			if workloadMetricsFlag != "" {
-				if err := SetObservabilityPerKmeshDaemon(client, pod.GetName(), workloadMetricsFlag, WORKLOAD, patternWorkloadMetrics); err != nil {
-					return err
-				}
-			}
-			if connectionMetricsFlag != "" {
-				if err := SetObservabilityPerKmeshDaemon(client, pod.GetName(), connectionMetricsFlag, CONNECTION, patternConnectionMetrics); err != nil {
-					return err
-				}
-			}
-		}
+	}
+
+	if len(failed) > 0 {
+		return fmt.Errorf("failed to update %d of %d kmesh daemons: %s",
+			len(failed), len(podNames), strings.Join(failed, ", "))
 	}
 	return nil
 }
