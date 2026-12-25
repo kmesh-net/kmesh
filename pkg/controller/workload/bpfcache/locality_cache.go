@@ -59,7 +59,16 @@ func (l *LocalityCache) SetLocality(nodeName, clusterId, network string, localit
 	l.LocalityInfo.network = network
 }
 
+// CalcLocalityLBPrio ranks wl against the local node's locality, 0 being the closest.
+// The locality is only known once a workload on this node has been seen, until then
+// every workload gets 0 and the priorities are recalculated when it is finally set.
 func (l *LocalityCache) CalcLocalityLBPrio(wl *workloadapi.Workload, rp []workloadapi.LoadBalancing_Scope) uint32 {
+	l.mutex.RLock()
+	defer l.mutex.RUnlock()
+	if l.LocalityInfo == nil {
+		return 0
+	}
+
 	var rank uint32 = 0
 	for _, scope := range rp {
 		match := false
