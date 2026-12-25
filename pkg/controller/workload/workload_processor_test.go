@@ -840,6 +840,55 @@ func TestLBPolicyUpdateWithServiceChanges(t *testing.T) {
 	checkVIP("10.240.10.3", true)
 }
 
+// The priorities depend on the routing preference, so a switch between FAILOVER and STRICT must calculate them again,
+// like a service created with the new mode.
+func TestLBPolicyUpdateBetweenLocalityModes(t *testing.T) {
+	workloadMap := bpfcache.NewFakeWorkloadMap(t)
+	defer bpfcache.CleanupFakeWorkloadMap(workloadMap)
+
+	p := NewProcessor(workloadMap)
+	defer hashNameClean(p)
+
+	// like PreferClose and internalTrafficPolicy: Local
+	failoverSvc := common.CreateFakeService("svc1", "10.240.10.1", "10.240.10.200",
+		createLoadBalancing(workloadapi.LoadBalancing_FAILOVER, []workloadapi.LoadBalancing_Scope{workloadapi.LoadBalancing_REGION, workloadapi.LoadBalancing_ZONE, workloadapi.LoadBalancing_SUBZONE}))
+	strictSvc := common.CreateFakeService("svc1", "10.240.10.1", "10.240.10.200",
+		createLoadBalancing(workloadapi.LoadBalancing_STRICT, []workloadapi.LoadBalancing_Scope{workloadapi.LoadBalancing_NODE}))
+	svcId := p.hashName.Hash(failoverSvc.ResourceName())
+
+	handle := func(addrs ...*workloadapi.Address) {
+		res := &service_discovery_v3.DeltaDiscoveryResponse{}
+		for _, addr := range addrs {
+			res.Resources = append(res.Resources, &service_discovery_v3.Resource{Resource: protoconv.MessageToAny(addr)})
+		}
+		assert.NoError(t, p.handleAddressTypeResponse(res))
+	}
+	checkService := func(svc *workloadapi.Service, prio0, prio1 uint32) {
+		var sv bpfcache.ServiceValue
+		assert.NoError(t, p.bpf.ServiceLookup(&bpfcache.ServiceKey{ServiceId: svcId}, &sv))
+		assert.Equal(t, uint32(svc.GetLoadBalancing().GetMode()), sv.LbPolicy)
+		assert.Equal(t, prio0, sv.EndpointCount[0])
+		assert.Equal(t, prio1, sv.EndpointCount[1])
+	}
+
+	// wl1 is on this node. wl2 is on another node in the same region, zone and subzone.
+	wl1 := createWorkload("wl1", "10.244.0.1", os.Getenv("NODE_NAME"), workloadapi.NetworkMode_STANDARD, createLocality("r1", "z1", "s1"), "svc1")
+	wl2 := createWorkload("wl2", "10.244.0.2", "other", workloadapi.NetworkMode_STANDARD, createLocality("r1", "z1", "s1"), "svc1")
+	handle(serviceToAddress(failoverSvc), workloadToAddress(wl1), workloadToAddress(wl2))
+	checkService(failoverSvc, 2, 0)
+
+	t.Log("FAILOVER to STRICT: wl2 is on another node, so it must leave priority 0")
+	handle(serviceToAddress(strictSvc))
+	checkService(strictSvc, 1, 1)
+	var ev bpfcache.EndpointValue
+	assert.NoError(t, p.bpf.EndpointLookup(&bpfcache.EndpointKey{ServiceId: svcId, Prio: 1, BackendIndex: 1}, &ev))
+	assert.Equal(t, p.hashName.Hash(wl2.GetUid()), ev.BackendUid)
+
+	t.Log("STRICT to FAILOVER: wl2 matches the whole routing preference again")
+	handle(serviceToAddress(failoverSvc))
+	checkService(failoverSvc, 2, 0)
+}
+
 func TestGetServiceByAddress(t *testing.T) {
 	t.Run("test get service in serviceCache", func(t *testing.T) {
 		workloadMap := bpfcache.NewFakeWorkloadMap(t)

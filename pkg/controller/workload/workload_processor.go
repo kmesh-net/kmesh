@@ -804,6 +804,13 @@ func (p *Processor) updateServiceMap(service, oldService *workloadapi.Service) e
 				if err = p.updateEndpointPriority(sk.ServiceId, true); err != nil {
 					return fmt.Errorf("update endpoint priority failed: %v", err)
 				}
+			} else {
+				// between locality loadbalance modes, e.g. FAILOVER and STRICT
+				// The priorities depend on the routing preference of the mode, so calculate them again. The endpoints
+				// are moved before the service map gets the new mode, so STRICT never picks an endpoint outside its scope.
+				if err = p.updateEndpointPriority(sk.ServiceId, true); err != nil {
+					return fmt.Errorf("update endpoint priority failed: %v", err)
+				}
 			}
 
 			// Moving endpoints between priorities updates the endpoint counts in the service map.
