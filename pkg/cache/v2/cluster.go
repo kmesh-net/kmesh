@@ -206,6 +206,9 @@ func (cache *ClusterCache) Flush() {
 			}
 		} else if cluster.GetApiStatus() == core_v2.ApiStatus_DELETE {
 			cache.clearClusterStats(name)
+			if err := maglev.DeleteLB(name); err != nil {
+				log.Errorf("maglev lb delete %v cluster failed: %v", name, err)
+			}
 			err := maps_v2.ClusterDelete(name)
 			if err == nil {
 				delete(cache.apiClusterCache, name)

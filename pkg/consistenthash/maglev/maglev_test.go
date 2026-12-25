@@ -91,6 +91,21 @@ func (suite *MaglevTestSuite) TestCreateLB() {
 	fmt.Println("inner fd: ", inner_fd)
 }
 
+func (suite *MaglevTestSuite) TestDeleteLB() {
+	cluster := newCluster()
+	clusterName := cluster.GetName()
+	suite.Require().NoError(CreateLB(cluster))
+
+	var innerID uint32
+	suite.Require().NoError(outer.Lookup(maglevKey(clusterName), &innerID))
+
+	suite.Require().NoError(DeleteLB(clusterName))
+	suite.ErrorIs(outer.Lookup(maglevKey(clusterName), &innerID), ebpf.ErrKeyNotExist)
+
+	// deleting a missing cluster is not an error
+	suite.NoError(DeleteLB(clusterName))
+}
+
 func (suite *MaglevTestSuite) TestGetLookupTable() {
 	cluster := newCluster()
 
