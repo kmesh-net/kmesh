@@ -18,6 +18,7 @@ package telemetry
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -163,6 +164,51 @@ func TestRegisterMetrics(t *testing.T) {
 		}
 	}
 	cancel()
+}
+
+func TestRegisterMetricsRegistersAllCollectors(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	registerMetrics(registry)
+
+	collectors := []struct {
+		name      string
+		collector prometheus.Collector
+	}{
+		{"tcpConnectionOpenedInWorkload", tcpConnectionOpenedInWorkload},
+		{"tcpConnectionClosedInWorkload", tcpConnectionClosedInWorkload},
+		{"tcpReceivedBytesInWorkload", tcpReceivedBytesInWorkload},
+		{"tcpSentBytesInWorkload", tcpSentBytesInWorkload},
+		{"tcpConnectionFailedInWorkload", tcpConnectionFailedInWorkload},
+		{"tcpConnectionTotalRetransInWorkload", tcpConnectionTotalRetransInWorkload},
+		{"tcpConnectionPacketLostInWorkload", tcpConnectionPacketLostInWorkload},
+		{"tcpConnectionOpenedInService", tcpConnectionOpenedInService},
+		{"tcpConnectionClosedInService", tcpConnectionClosedInService},
+		{"tcpReceivedBytesInService", tcpReceivedBytesInService},
+		{"tcpSentBytesInService", tcpSentBytesInService},
+		{"tcpConnectionFailedInService", tcpConnectionFailedInService},
+		{"tcpConnectionTotalSendBytes", tcpConnectionTotalSendBytes},
+		{"tcpConnectionTotalReceivedBytes", tcpConnectionTotalReceivedBytes},
+		{"tcpConnectionTotalPacketLost", tcpConnectionTotalPacketLost},
+		{"tcpConnectionTotalRetrans", tcpConnectionTotalRetrans},
+		{"bpfProgOpDuration", bpfProgOpDuration},
+		{"bpfProgOpCount", bpfProgOpCount},
+		{"mapEntryCount", mapEntryCount},
+		{"mapCountInNode", mapCountInNode},
+	}
+
+	// Registering a collector that registerMetrics already registered must
+	// return AlreadyRegisteredError; a nil error means it was missing.
+	for _, c := range collectors {
+		err := registry.Register(c.collector)
+		if err == nil {
+			t.Errorf("%s is not registered by registerMetrics", c.name)
+			continue
+		}
+		var alreadyRegistered prometheus.AlreadyRegisteredError
+		if !errors.As(err, &alreadyRegistered) {
+			t.Errorf("unexpected error re-registering %s: %v", c.name, err)
+		}
+	}
 }
 
 func TestDeleteWorkloadMetric(t *testing.T) {
