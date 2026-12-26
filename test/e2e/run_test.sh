@@ -10,6 +10,7 @@ set -e
 DEFAULT_KIND_IMAGE="kindest/node:v1.30.0@sha256:047357ac0cfea04663786a612ba1eaba9702bef25227a794b52890dd8bcd692e"
 
 ISTIO_VERSION=${ISTIO_VERSION:-"1.22.0"}
+export ISTIO_VERSION
 
 LOGFILE="kmesh_daemon.log"
 
