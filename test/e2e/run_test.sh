@@ -10,6 +10,7 @@ set -e
 DEFAULT_KIND_IMAGE="kindest/node:v1.30.0@sha256:047357ac0cfea04663786a612ba1eaba9702bef25227a794b52890dd8bcd692e"
 
 ISTIO_VERSION=${ISTIO_VERSION:-"1.22.0"}
+export ISTIO_VERSION
 
 LOGFILE="kmesh_daemon.log"
 
@@ -110,7 +111,7 @@ function setup_istio() {
 	kubectl get crd gateways.gateway.networking.k8s.io &>/dev/null ||
 		{ kubectl kustomize "github.com/kubernetes-sigs/gateway-api/config/crd/experimental?ref=v1.1.0" | kubectl apply -f -; }
 	# install istio CRD
-	helm repo add istio https://istio-release.storage.googleapis.com/charts
+	helm repo add istio https://blob.istio.io/istio-release/charts
 	helm repo update
 	helm install istio-base istio/base -n istio-system --create-namespace
 
@@ -263,7 +264,7 @@ function setup_kind_registry() {
 	if [[ ${running} != 'true' ]]; then
 		docker run \
 			-d --restart=always -p "${KIND_REGISTRY_PORT}:5000" --name "${KIND_REGISTRY_NAME}" \
-			gcr.io/istio-testing/registry:2
+			registry:2
 
 		# Allow kind nodes to reach the registry
 		docker network connect "kind" "${KIND_REGISTRY_NAME}"
@@ -433,7 +434,7 @@ if [[ ${DEBUG:-false} == "true" ]]; then
 	capture_pod_logs &
 fi
 
-cmd="go test -v -tags=integ $ROOT_DIR/test/e2e/... -istio.test.kube.loadbalancer=false ${PARAMS[*]}"
+cmd="go test -v -tags=integ $ROOT_DIR/test/e2e/... -istio.test.kube.loadbalancer=false -istio.test.hub=docker.io/istio -istio.test.tag=$ISTIO_VERSION ${PARAMS[*]}"
 
 set +e
 bash -c "$cmd"

@@ -31,12 +31,24 @@ import (
 	"istio.io/istio/pkg/test/framework"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
 	"text/template"
 	"time"
 )
+
+// istioAppImage returns the istio/app test image pinned to the Istio
+// version under test. The docker.io/istio/app:latest tag has not been
+// updated since 2020, so it must not be used.
+func istioAppImage() string {
+	version := os.Getenv("ISTIO_VERSION")
+	if version == "" {
+		version = "1.22.0"
+	}
+	return fmt.Sprintf("docker.io/istio/app:%s", version)
+}
 
 type DeployParams struct {
 	Name          string
@@ -389,7 +401,7 @@ func TestIPsec(t *testing.T) {
 			echoParams := DeployParams{
 				Name:          "echo-1",
 				AppLabel:      "echo-1",
-				Image:         "gcr.io/istio-testing/app:latest",
+				Image:         istioAppImage(),
 				SvcPort:       80,
 				TargetPort:    8080,
 				ContainerPort: 8080,
@@ -473,7 +485,7 @@ func TestIPsec(t *testing.T) {
 			echoParams := DeployParams{
 				Name:          "echo-2",
 				AppLabel:      "echo-2",
-				Image:         "gcr.io/istio-testing/app:latest",
+				Image:         istioAppImage(),
 				SvcPort:       80,
 				TargetPort:    8080,
 				ContainerPort: 8080,
