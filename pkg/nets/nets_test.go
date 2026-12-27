@@ -95,6 +95,14 @@ func TestCompareIpByte(t *testing.T) {
 			},
 		},
 		{
+			name: "duplicate old address still in use",
+			args: args{
+				newData: [][]byte{{1, 1, 1, 1}},
+				oldData: [][]byte{{1, 1, 1, 1}, {1, 1, 1, 1}, {2, 2, 2, 2}},
+			},
+			want: [][]byte{{2, 2, 2, 2}},
+		},
+		{
 			name: "Ipv6 compare test",
 			args: args{
 				newData: [][]byte{
