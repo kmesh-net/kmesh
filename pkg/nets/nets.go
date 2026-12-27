@@ -148,8 +148,6 @@ func CompareIpByte(a, b [][]byte) [][]byte {
 		}
 		if _, ok := aSet[ip.String()]; !ok {
 			bMissing = append(bMissing, item)
-		} else {
-			delete(aSet, ip.String())
 		}
 	}
 
