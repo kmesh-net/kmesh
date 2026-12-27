@@ -256,6 +256,21 @@ func testXDP(t *testing.T) {
 						}
 					},
 				},
+				{
+					// SYN-ACK answering a connection the workload opened must pass.
+					name:             "5_allow_policy_reply_syn_ack",
+					setupInUserSpace: workload_xdp_setupAllowPort80,
+				},
+				{
+					// Data answering a connection the workload opened must pass.
+					name:             "6_allow_policy_reply_data",
+					setupInUserSpace: workload_xdp_setupAllowPort80,
+				},
+				{
+					// A new inbound connection to a port that is not allowed is still dropped.
+					name:             "7_allow_policy_unmatched_syn",
+					setupInUserSpace: workload_xdp_setupAllowPort80,
+				},
 			},
 		},
 	}
@@ -273,6 +288,69 @@ func workload_xdp_registerTailCall(t *testing.T, coll *ebpf.Collection) {
 	registerTailCall(t, coll, constants.XDPTailCallMap, constants.TailCallPoliciesCheck, "policies_check")
 	registerTailCall(t, coll, constants.XDPTailCallMap, constants.TailCallPolicyCheck, "policy_check")
 	registerTailCall(t, coll, constants.XDPTailCallMap, constants.TailCallAuthInUserSpace, "xdp_shutdown_in_userspace")
+}
+
+// workload_xdp_setupAllowPort80 enables XDP authz and gives workload 10.1.0.15
+// a single ALLOW policy for destination port 80.
+func workload_xdp_setupAllowPort80(t *testing.T, coll *ebpf.Collection) {
+	setBpfConfig(t, coll, &factory.GlobalBpfConfig{
+		BpfLogLevel:  constants.BPF_LOG_DEBUG,
+		AuthzOffload: constants.ENABLED,
+	})
+
+	workload_xdp_registerTailCall(t, coll)
+	workload_setMapsEnv(t, coll)
+	workload, err := bpfWorkload.NewBpfWorkload(&options.BpfConfig{
+		Mode:        constants.DualEngineMode,
+		BpfFsPath:   constants.BpfFsPath,
+		Cgroup2Path: constants.Cgroup2Path,
+	})
+	if err != nil {
+		t.Fatalf("NewBpfWorkload failed: %v", err)
+	}
+	if err := workload.DeserialInit(); err != nil {
+		t.Fatalf("DeserialInit failed: %v", err)
+	}
+
+	workloadbpf := controllerWorkload.NewProcessor(bpf2go.KmeshCgroupSockWorkloadMaps{
+		KmWlpolicy: coll.Maps["km_wlpolicy"],
+		KmFrontend: coll.Maps["km_frontend"],
+	}).GetBpfCache()
+	if err := workloadbpf.FrontendUpdate(&bpfcache.FrontendKey{
+		Ip: [16]byte{10, 1, 0, 15},
+	}, &bpfcache.FrontendValue{
+		UpstreamId: 0x01,
+	}); err != nil {
+		t.Fatalf("FrontendUpdate failed: %v", err)
+	}
+	if err := workloadbpf.WorkloadPolicyUpdate(&bpfcache.WorkloadPolicyKey{
+		WorklodId: 0x01,
+	}, &bpfcache.WorkloadPolicyValue{
+		PolicyIds: [4]uint32{1},
+	}); err != nil {
+		t.Fatalf("WorkloadPolicyUpdate failed: %v", err)
+	}
+
+	allowPolicy := &security.Authorization{
+		Name:   "bpfut_allow__port_80",
+		Action: security.Action_ALLOW,
+		Rules: []*security.Rule{
+			{
+				Clauses: []*security.Clause{
+					{
+						Matches: []*security.Match{
+							{
+								DestinationPorts: []uint32{80},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	if err := maps.AuthorizationUpdate(1, allowPolicy); err != nil {
+		t.Fatalf("AuthorizationUpdate failed: %v", err)
+	}
 }
 
 // workload_setMapsEnv prepares the BPF testing environment by configuring a BPF workload
