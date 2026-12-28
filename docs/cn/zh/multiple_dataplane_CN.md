@@ -41,7 +41,7 @@ Kmesh当前不支持在Server端短接sidecar（envoy）并与使用sidecar（en
     - 新启动Pod通过k8s原生svc进行访问server端
     - 存量Pod不受影响，Kmesh代理的容器，仍通过Kmesh编排后访问server端
 
-![](./pics/client_with_noenvoy.png)
+![](../../pics/client_with_noenvoy.png)
 
 - 纳管Pod上有envoy
   - 用户指定namespace使用Kmesh作为数据面，此namespace、访问的svc中对应的pod中都安装了envoy
@@ -51,7 +51,7 @@ Kmesh当前不支持在Server端短接sidecar（envoy）并与使用sidecar（en
     - 新启动Pod通过envoy编排后访问server端
     - 存量Pod不受影响，Kmesh纳管的容器，仍通过Kmesh编排寻址并短接envoy来访问server端
 
-![](./pics/client_with_envoy.png)
+![](../../pics/client_with_envoy.png)
 
 ## 用户场景二：Kmesh纳管pod与Kmesh数据面中的pod进行通讯分析
 
@@ -66,7 +66,7 @@ Kmesh当前不支持在Server端短接sidecar（envoy）并与使用sidecar（en
     - 新启动Pod通过k8s原生svc进行访问server端，server侧Kmesh无处理，直通server服务
     - 存量Pod不受影响，Kmesh纳管的容器，仍通过Kmesh编排后访问server端，server侧Kmesh无处理，直通server服务
 
-![](./pics/client_with_noenvoy.png)
+![](../../pics/client_with_noenvoy.png)
 
 - 纳管Pod上有envoy
   - 用户指定namespace使用Kmesh作为数据面，此namespace、访问的svc中Node安装了Kmesh
@@ -76,7 +76,7 @@ Kmesh当前不支持在Server端短接sidecar（envoy）并与使用sidecar（en
     - 新启动Pod通过envoy编排后访问server端，server侧Kmesh无处理，直通server服务
     - 存量Pod不受影响，Kmesh纳管的容器，仍通过Kmesh编排寻址并短接envoy来访问server端，server侧Kmesh无处理，直通server服务
 
-![](./pics/client_with_envoy.png)
+![](../../pics/client_with_envoy.png)
 
 ## 用户场景三：Kmesh纳管pod与sidecar(envoy)数据面中的pod进行通讯分析
 
@@ -90,7 +90,7 @@ Kmesh当前不支持在Server端短接sidecar（envoy）并与使用sidecar（en
     - 新启动Pod通过k8s原生svc进行访问server端，server由envoy进行接收纳管
     - 存量Pod不受影响，Kmesh纳管的容器，仍通过Kmesh编排后访问server端，server由envoy进行接收纳管
 
-![](./pics/client_with_noenvoy_server_with_envoy.png)
+![](../../pics/client_with_noenvoy_server_with_envoy.png)
 
 - 纳管Pod上有envoy
   - 用户指定namespace使用Kmesh作为数据面，此namespace、访问的svc中对应的pod中都安装了envoy
@@ -100,7 +100,7 @@ Kmesh当前不支持在Server端短接sidecar（envoy）并与使用sidecar（en
     - 新启动Pod通过envoy编排后访问server端，server由envoy进行接收纳管
     - 存量Pod不受影响，Kmesh纳管的容器，仍通过Kmesh编排寻址并短接envoy来访问server端，server由envoy进行接收纳管
 
-![](./pics/client_with_envoy_server_with_envoy.png)
+![](../../pics/client_with_envoy_server_with_envoy.png)
 
 ## usecase
 
@@ -120,7 +120,7 @@ Kmesh当前不支持在Server端短接sidecar（envoy）并与使用sidecar（en
 
 要实现上述功能，从用户指定对特定namespace启用Kmesh到整体功能生效，涉及的组件如下图
 
-![](./pics/multiple_dataplane_design.png)
+![](../../pics/multiple_dataplane_design.png)
 
 Kmesh中需要进行修改的有如下组件：
 

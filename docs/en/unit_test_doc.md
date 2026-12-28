@@ -319,6 +319,6 @@ TEST macro provides framework for defining and executing individual test cases:
 
 3. Results：
 
-![xdp_test_result1](./pics/xdp_test_result1.png)
+![xdp_test_result1](../pics/xdp_test_result1.png)
 
-![xdp_test_result2](./pics/xdp_test_result2.png)
+![xdp_test_result2](../pics/xdp_test_result2.png)

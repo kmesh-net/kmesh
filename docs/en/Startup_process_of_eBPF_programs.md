@@ -12,9 +12,9 @@ Kmesh is a high-performance, low-overhead service mesh, involving data plane and
 
 The following figure shows the main process of enabling eBPF programs, from preparation to program effectiveness
 
-![alt text](pics/startup_process_of_eBPF_programs.png)
+![alt text](../pics/startup_process_of_eBPF_programs.png)
 
-![alt text](pics/kmesh-attach-point.png)
+![alt text](../pics/kmesh-attach-point.png)
 
 `Newbpfloader` will generate configuration information based on the information filled in the startup configuration item to selectively start the Kmesh function
 

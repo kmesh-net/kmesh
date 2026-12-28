@@ -41,7 +41,7 @@ scene description
     - The newly launched Pod accesses the server side through the k8s native svc
     - The existing Pods are not affected, and the containers of the Kmesh agent still access the server side after being orchestrated by Kmesh.
   
-![](./pics/client_with_noenvoy.png)
+![](../pics/client_with_noenvoy.png)
 
 - There is Envoy on the Pod.
   - The user specifies the namespace to use Kmesh as the data plane, and the corresponding pod in this namespace and the accessed svc are both installed with Envoy
@@ -51,7 +51,7 @@ scene description
     - Newly launched Pods access server side through Envoy orchestration
     - The existing Pods are not affected, and the containers that are managed by Kmesh still address and access the server side through Kmesh orchestration and short-circuit envoy.
   
-![](./pics/client_with_envoy.png)
+![](../pics/client_with_envoy.png)
 
 ## User Scenario 2: Communication Analysis between Kmesh Nano-tube Pods and Pods in the Kmesh Data Plane
 
@@ -66,7 +66,7 @@ Currently, Kmesh acts as a server proxy and does not perform any operations on c
     - The newly launched Pod accesses the server side through the k8s native svc, and the server side Kmesh does not process it, passing it directly to the server service
     - The existing Pods are not affected, and the containers that are managed by Kmesh still access the server side after being orchestrated by Kmesh.  There is no processing on the server side of Kmesh, and the server service is directly accessible.
 
-![](./pics/client_with_noenvoy.png)
+![](../pics/client_with_noenvoy.png)
 
 - The Pod with the container has the envoy
   - The user specifies the namespace to use Kmesh as the data plane, and this namespace, the accessed svc, and the Node are installed with Kmesh
@@ -76,7 +76,7 @@ Currently, Kmesh acts as a server proxy and does not perform any operations on c
     - The newly launched Pod accesses the server side through Envoy orchestration, and the server side Kmesh has no processing, passing directly through the server service
     - The existing Pods are not affected.  The containers that are managed by Kmesh still use Kmesh orchestration to address and short-circuit Envoy to access the server side.  There is no processing on the server side of Kmesh, and it is directly connected to the server service.
 
-![](./pics/client_with_envoy.png)
+![](../pics/client_with_envoy.png)
 
 ## User Scenario 3: Communication analysis between Kmesh pod and pod in the data plane of sidecar (Envoy)
 
@@ -90,7 +90,7 @@ scene description
     - The newly launched Pod accesses the server side through the k8s native svc, and the server is received and managed by Envoy
     - The existing Pods are not affected, and the containers that are being managed by Kmesh still access the server side through Kmesh orchestration.  The server is received and managed by Envoy.
 
-![](./pics/client_with_noenvoy_server_with_envoy.png)
+![](../pics/client_with_noenvoy_server_with_envoy.png)
 
 - There is Envoy on the Pod.
   - The user specifies the namespace to use Kmesh as the data plane, and the corresponding pod in this namespace and the accessed svc are both installed with Envoy
@@ -100,7 +100,7 @@ scene description
     - The newly launched Pod accesses the server side through Envoy orchestration, and the server is received and managed by Envoy
     - The existing Pods are not affected, and the containers that are being managed by Kmesh still use Kmesh orchestration to address and short-circuit Envoy to access the server side.  The server is received and managed by Envoy.
 
-![](./pics/client_with_envoy_server_with_envoy.png)
+![](../pics/client_with_envoy_server_with_envoy.png)
 
 ## Use Case
 
@@ -120,7 +120,7 @@ scene description
 
 To achieve the above functions, from the user specifying the enabling of Kmesh for a specific namespace to the overall function taking effect, the components involved are shown in the following diagram
 
-![](./pics/multiple_dataplane_design.png)
+![](../pics/multiple_dataplane_design.png)
 
 The following components need to be modified in Kmesh:
 

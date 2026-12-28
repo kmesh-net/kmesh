@@ -10,7 +10,7 @@ The goal is to design a better xDS cache to suit for both StoW and Incremental A
 Kmesh daemon initialize an ADS client, and subscribes to xDS resources spontaneously. For each kind of resources, we registered an associated resource handler.
 We heavily rely on the resource handler to update xDS cache, maintain bpf map and ACK to control plane. It behaves similar to many other xds client.
 
-![](./pics/xds.svg)
+![](../pics/xds.svg)
 
 ## Cache status maintain
 
@@ -26,7 +26,7 @@ StoW ADS returns all xDS resources, in the xds handler we need to compare the re
 
 Delta xDS returns updated and removed resources, the difference with StoW is that removed resource are explicitly set in [DeltaDiscoveryResponse.RemovedResources](https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/discovery/v3/discovery.proto#envoy-v3-api-msg-service-discovery-v3-deltadiscoveryresponse).
 
-![](./pics/xds_cache.svg)
+![](../pics/xds_cache.svg)
 
 Detailed workflow is shown in the diagram:
 

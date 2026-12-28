@@ -8,7 +8,7 @@ Kmesh 现在利用 StoW(state-of-the-world) ADS 从 xDS 控制平面订阅 xDS �
 
 Kmesh daemon 初始化一个 ADS client，并自动订阅 xDS 资源。对于每种资源，我们都注册了一个相关的资源处理器。我们严格依赖资源处理器来更新 xDS 缓存、维护 bpf map 并向控制平面发送 ACK。这种行为类似于许多其他 xDS client。
 
-![xDS 处理流程图](./pics/xds.svg)
+![xDS 处理流程图](../../pics/xds.svg)
 
 ## 缓存状态维护
 
@@ -24,7 +24,7 @@ StoW ADS 返回所有 xDS 资源，在 xDS 处理器中，我们需要将响应�
 
 Delta xDS 返回更新和删除的资源，与 StoW 的区别在于，删除的资源会明确设置在 [DeltaDiscoveryResponse.RemovedResources](https://www.envoyproxy.io/docs/envoy/latest/api-v3/service/discovery/v3/discovery.proto#envoy-v3-api-msg-service-discovery-v3-deltadiscoveryresponse) 中。
 
-![xDS 缓存流程图](./pics/xds_cache.svg)
+![xDS 缓存流程图](../../pics/xds_cache.svg)
 
 详细的工作流程如上图所示：
 
