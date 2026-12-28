@@ -840,6 +840,43 @@ func TestLBPolicyUpdateWithServiceChanges(t *testing.T) {
 	checkVIP("10.240.10.3", true)
 }
 
+// Removing a workload moves the last endpoint into the freed slot. A later switch of the load balancing mode
+// must still find every remaining endpoint.
+func TestLBPolicyUpdateAfterWorkloadRemoval(t *testing.T) {
+	workloadMap := bpfcache.NewFakeWorkloadMap(t)
+	defer bpfcache.CleanupFakeWorkloadMap(workloadMap)
+
+	p := NewProcessor(workloadMap)
+	defer hashNameClean(p)
+
+	localityLBScope := []workloadapi.LoadBalancing_Scope{workloadapi.LoadBalancing_REGION, workloadapi.LoadBalancing_ZONE, workloadapi.LoadBalancing_SUBZONE}
+	randomSvc := common.CreateFakeService("svc1", "10.240.10.1", "10.240.10.200", createLoadBalancing(workloadapi.LoadBalancing_UNSPECIFIED_MODE, nil))
+	localitySvc := common.CreateFakeService("svc1", "10.240.10.1", "10.240.10.200", createLoadBalancing(workloadapi.LoadBalancing_FAILOVER, localityLBScope))
+	svcId := p.hashName.Hash(randomSvc.ResourceName())
+
+	wl1 := createWorkload("wl1", "10.244.0.1", os.Getenv("NODE_NAME"), workloadapi.NetworkMode_STANDARD, createLocality("r1", "z1", "s1"), "svc1") // prio 0
+	wl2 := createWorkload("wl2", "10.244.0.2", "other", workloadapi.NetworkMode_STANDARD, createLocality("r1", "z1", "s2"), "svc1")                // prio 1
+	wl3 := createWorkload("wl3", "10.244.0.3", "other", workloadapi.NetworkMode_STANDARD, createLocality("r1", "z2", "s2"), "svc1")                // prio 2
+	backendUid := []uint32{p.hashName.Hash(wl2.GetUid()), p.hashName.Hash(wl3.GetUid())}
+
+	handle := func(addrs ...*workloadapi.Address) {
+		res := &service_discovery_v3.DeltaDiscoveryResponse{}
+		for _, addr := range addrs {
+			res.Resources = append(res.Resources, &service_discovery_v3.Resource{Resource: protoconv.MessageToAny(addr)})
+		}
+		assert.NoError(t, p.handleAddressTypeResponse(res))
+	}
+
+	handle(serviceToAddress(randomSvc), workloadToAddress(wl1), workloadToAddress(wl2), workloadToAddress(wl3))
+	assert.NoError(t, p.removeWorkload(wl1.GetUid()))
+
+	handle(serviceToAddress(localitySvc))
+	var sv bpfcache.ServiceValue
+	assert.NoError(t, p.bpf.ServiceLookup(&bpfcache.ServiceKey{ServiceId: svcId}, &sv))
+	assert.Equal(t, [bpfcache.PrioCount]uint32{0, 1, 1}, [bpfcache.PrioCount]uint32(sv.EndpointCount))
+	checkEndpointMap(t, p, localitySvc, backendUid)
+}
+
 func TestGetServiceByAddress(t *testing.T) {
 	t.Run("test get service in serviceCache", func(t *testing.T) {
 		workloadMap := bpfcache.NewFakeWorkloadMap(t)
