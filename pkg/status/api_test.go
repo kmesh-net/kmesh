@@ -49,14 +49,15 @@ func TestConvertWorkload(t *testing.T) {
 				Name:         "workload-1",
 				Namespace:    "default",
 				Status:       "HEALTHY",
-				Protocol:     "NONE", // Default enum value 0 is NONE
-				WorkloadType: "POD",  // Default enum value 0 is POD
+				Protocol:     "NONE",
+				WorkloadType: "DEPLOYMENT",
 			},
 		},
 		{
 			name: "workload with waypoint address",
 			input: &workloadapi.Workload{
-				Uid: "uid-2",
+				Uid:          "uid-2",
+				WorkloadType: workloadapi.WorkloadType_POD,
 				Waypoint: &workloadapi.GatewayAddress{
 					Destination: &workloadapi.GatewayAddress_Address{
 						Address: &workloadapi.NetworkAddress{
@@ -78,7 +79,8 @@ func TestConvertWorkload(t *testing.T) {
 		{
 			name: "workload with waypoint hostname",
 			input: &workloadapi.Workload{
-				Uid: "uid-3",
+				Uid:          "uid-3",
+				WorkloadType: workloadapi.WorkloadType_POD,
 				Waypoint: &workloadapi.GatewayAddress{
 					Destination: &workloadapi.GatewayAddress_Hostname{
 						Hostname: &workloadapi.NamespacedHostname{
@@ -318,14 +320,16 @@ func TestWorkloadBpfDump(t *testing.T) {
 	dump := NewWorkloadBpfDump(hashName)
 
 	t.Run("WithWorkloadPolicies", func(t *testing.T) {
+		secondPolicyID := hashName.Hash("policy-2")
 		policies := []bpfcache.WorkloadPolicyValue{
-			{
-				PolicyIds: [4]uint32{policyId},
-			},
+			{PolicyIds: [4]uint32{policyId}},
+			{PolicyIds: [4]uint32{policyId, 0, secondPolicyID}},
 		}
 		res := dump.WithWorkloadPolicies(policies)
-		expected := BpfWorkloadPolicyValue{PolicyIds: []string{"policy-1"}}
-		assert.Equal(t, []BpfWorkloadPolicyValue{expected}, res.WorkloadPolicies)
+		assert.Equal(t, []BpfWorkloadPolicyValue{
+			{PolicyIds: []string{"policy-1"}},
+			{PolicyIds: []string{"policy-1", "policy-2"}},
+		}, res.WorkloadPolicies)
 	})
 
 	t.Run("WithBackends", func(t *testing.T) {

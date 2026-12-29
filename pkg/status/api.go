@@ -250,7 +250,9 @@ func (wd WorkloadBpfDump) WithWorkloadPolicies(workloadPolicies []bpfcache.Workl
 	for _, policy := range workloadPolicies {
 		policyIds := []string{}
 		for _, id := range policy.PolicyIds {
-			policyIds = append(policyIds, wd.hashName.NumToStr(id))
+			if name := wd.hashName.NumToStr(id); name != "" {
+				policyIds = append(policyIds, name)
+			}
 		}
 		converted = append(converted, BpfWorkloadPolicyValue{
 			PolicyIds: policyIds,
