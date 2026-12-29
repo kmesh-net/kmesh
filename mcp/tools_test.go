@@ -18,6 +18,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -691,6 +692,124 @@ func TestFetchFromDaemonNoPods(t *testing.T) {
 	_, err := h.fetchFromDaemon(ctx, "", "kmesh-system", "version")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no kmesh daemon pods found")
+}
+
+func readyDaemonPod(name, namespace string) *corev1.Pod {
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace, Labels: map[string]string{"app": "kmesh"}},
+		Status: corev1.PodStatus{
+			Phase:      corev1.PodRunning,
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+		},
+	}
+}
+
+func newTestDaemon(t *testing.T, bpf string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/version":
+			fmt.Fprint(w, `{"mode":"dual-engine"}`)
+		case "/debug/config_dump/dual-engine":
+			fmt.Fprint(w, diagWorkloadDump)
+		case "/debug/config_dump/bpf/dual-engine":
+			fmt.Fprint(w, bpf)
+		case "/debug/loggers":
+			if name := r.URL.Query().Get("name"); name != "" {
+				fmt.Fprintf(w, `{"name":%q,"level":"info"}`, name)
+			} else {
+				fmt.Fprint(w, `["default","bpf"]`)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.Listener.Addr().String()
+}
+
+func TestDiagnoseConnectivityUsesOneDaemon(t *testing.T) {
+	ctx := context.Background()
+	addrs := map[string]string{
+		"daemon-a": newTestDaemon(t, diagBpfDump),
+		"daemon-b": newTestDaemon(t, `{"backends":[]}`),
+	}
+	pod := readyDaemonPod("daemon-a", "kmesh-system")
+	h := newTestHandler([]runtime.Object{pod}, nil, nil)
+	var targets []string
+	h.cliClient.(*fakeCLIClient).newForwarder = func(name, ns string) (kube.PortForwarder, error) {
+		assert.Equal(t, "kmesh-system", ns)
+		targets = append(targets, name)
+		if len(targets) == 2 {
+			// Only B is Ready for the next lookup, but A can still serve the BPF dump.
+			pods := h.cliClient.Kube().CoreV1().Pods(ns)
+			_, err := pods.Create(ctx, readyDaemonPod("daemon-b", ns), metav1.CreateOptions{})
+			require.NoError(t, err)
+			pod.Status.Conditions[0].Status = corev1.ConditionFalse
+			_, err = pods.UpdateStatus(ctx, pod, metav1.UpdateOptions{})
+			require.NoError(t, err)
+		}
+		return &fakePortForwarder{addr: addrs[name]}, nil
+	}
+	req := makeCallRequest(map[string]any{"source": "sleep-abc", "target": "productpage", "namespace": "default"})
+	diagnose := func() diagnoseOutput {
+		t.Helper()
+		res, err := h.HandleDiagnoseConnectivity(ctx, req)
+		require.NoError(t, err)
+		require.False(t, res.IsError, res.Content)
+		var out diagnoseOutput
+		require.NoError(t, json.Unmarshal([]byte(res.Content[0].(mcp.TextContent).Text), &out))
+		return out
+	}
+	first := diagnose()
+	assert.Equal(t, "reachable-suspected", first.Verdict)
+	assert.Equal(t, float64(2), first.BpfState["backendsForTarget"])
+	second := diagnose()
+	assert.Equal(t, "missing-endpoints", second.Verdict)
+	assert.Equal(t, float64(0), second.BpfState["backendsForTarget"])
+	assert.Equal(t, []string{"daemon-a", "daemon-a", "daemon-a", "daemon-b", "daemon-b", "daemon-b"}, targets)
+}
+
+func TestDaemonDiscoveryPerToolCall(t *testing.T) {
+	addr := newTestDaemon(t, diagBpfDump)
+	h := newTestHandler([]runtime.Object{readyDaemonPod("daemon-a", "custom")}, nil, nil)
+	client := h.cliClient.Kube().(*k8sfake.Clientset)
+	for _, tt := range []struct {
+		name      string
+		call      func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error)
+		pod       string
+		wantLists int
+	}{
+		{"config dump", h.HandleConfigDump, "", 1},
+		{"BPF dump", h.HandleBpfDump, "", 1},
+		{"BPF details", h.HandleBpfWorkloadDetails, "", 1},
+		{"logger levels", h.HandleGetLoggerLevels, "", 1},
+		{"explicit pod", h.HandleConfigDump, "daemon-b", 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client.ClearActions()
+			wantPod := tt.pod
+			if wantPod == "" {
+				wantPod = "daemon-a"
+			}
+			h.cliClient.(*fakeCLIClient).newForwarder = func(name, ns string) (kube.PortForwarder, error) {
+				assert.Equal(t, "custom", ns)
+				assert.Equal(t, wantPod, name)
+				return &fakePortForwarder{addr: addr}, nil
+			}
+			req := makeCallRequest(map[string]any{"namespace": "custom", "podName": tt.pod})
+			res, err := tt.call(context.Background(), req)
+			require.NoError(t, err)
+			require.False(t, res.IsError, res.Content)
+			lists := 0
+			for _, action := range client.Actions() {
+				if action.Matches("list", "pods") {
+					lists++
+				}
+			}
+			assert.Equal(t, tt.wantLists, lists)
+		})
+	}
 }
 
 func TestValidateK8sNameHelper(t *testing.T) {
