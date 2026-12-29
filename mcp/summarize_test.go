@@ -276,7 +276,54 @@ func TestFormatDumpFilter(t *testing.T) {
 		if len(parsed.Matches["clusters"]) >= 5 {
 			t.Fatal("expected fewer returned items than matches")
 		}
+		if len(out) > maxResultBytes {
+			t.Fatalf("got %d bytes, limit %d", len(out), maxResultBytes)
+		}
 	})
+}
+
+func TestFilteredDumpSize(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		pods      int
+		truncated bool
+	}{
+		{"fits without indentation", 1000, false},
+		{"items fit but the full response does not", 1250, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var pods []map[string]string
+			for i := 0; i < tc.pods; i++ {
+				pods = append(pods, map[string]string{"name": fmt.Sprintf("pod-%d", i), "namespace": "default"})
+			}
+			raw, err := json.Marshal(map[string]any{"workloads": pods})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := formatDump(raw, "default", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out) > maxResultBytes {
+				t.Fatalf("got %d bytes, limit %d", len(out), maxResultBytes)
+			}
+			var parsed filteredOutput
+			if err := json.Unmarshal([]byte(out), &parsed); err != nil {
+				t.Fatal(err)
+			}
+			if parsed.MatchCount != tc.pods || parsed.Truncated != tc.truncated {
+				t.Fatalf("got matchCount=%d, truncated=%v", parsed.MatchCount, parsed.Truncated)
+			}
+			n := len(parsed.Matches["workloads"])
+			if tc.truncated {
+				if n == 0 || n >= tc.pods || parsed.Hint == "" {
+					t.Fatalf("expected a subset and a hint, got %d workloads and hint %q", n, parsed.Hint)
+				}
+			} else if n != tc.pods {
+				t.Fatalf("expected all %d workloads, got %d", tc.pods, n)
+			}
+		})
+	}
 }
 
 func TestFormatDumpRaw(t *testing.T) {

@@ -238,14 +238,51 @@ func filtered(cats map[string][]map[string]any, filter string) (string, error) {
 			out.Matches[cat] = append(out.Matches[cat], b)
 		}
 	}
-	if out.Truncated {
-		out.Hint = "Some matches omitted to fit the context window. Use a more specific filter to narrow results."
-	}
 	if out.MatchCount == 0 {
 		out.Hint = "No matches. Call without 'filter' to see the summary of available resources."
 	}
-	b, err := json.MarshalIndent(out, "", "  ")
-	return string(b), err
+	return out.marshal()
+}
+
+func (out filteredOutput) marshal() (string, error) {
+	if !out.Truncated {
+		b, err := json.MarshalIndent(out, "", "  ")
+		if err != nil || len(b) <= maxResultBytes {
+			return string(b), err
+		}
+	}
+
+	// Try compact JSON before dropping matches. The envelope, separators and
+	// truncation hint also count towards the limit.
+	keys := sortedKeys(out.Matches)
+	for {
+		if out.Truncated {
+			out.Hint = "Some matches omitted to fit the context window. Use a more specific filter to narrow results."
+		}
+		b, err := json.Marshal(out)
+		if err != nil || len(b) <= maxResultBytes {
+			return string(b), err
+		}
+		if len(keys) == 0 {
+			return "", errors.New("filter too long to fit in the result")
+		}
+
+		// Trim whole items from the last category first, then recheck with the hint.
+		out.Truncated = true
+		excess := len(b) - maxResultBytes
+		for excess > 0 && len(keys) > 0 {
+			cat := keys[len(keys)-1]
+			items := out.Matches[cat]
+			excess -= len(items[len(items)-1])
+			if len(items) == 1 {
+				delete(out.Matches, cat)
+				keys = keys[:len(keys)-1]
+			} else {
+				excess-- // comma between items
+				out.Matches[cat] = items[:len(items)-1]
+			}
+		}
+	}
 }
 
 // formatDump formats dump payload with optional summary or filter
