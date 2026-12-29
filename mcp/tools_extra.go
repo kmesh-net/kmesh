@@ -170,7 +170,7 @@ func (h *McpHandler) handleBpfDetail(ctx context.Context, req mcp.CallToolReques
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	mode, err := h.detectMode(ctx, podName, namespace)
+	podName, mode, err := h.resolveDaemonMode(ctx, podName, namespace)
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("could not verify daemon mode: %v", err)), nil
 	}

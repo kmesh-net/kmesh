@@ -78,6 +78,15 @@ func (h *McpHandler) getDefaultDaemonPod(ctx context.Context, namespace string) 
 	return "", fmt.Errorf("found %d kmesh daemon pod(s) in namespace %s, but none are ready", len(pods.Items), namespace)
 }
 
+// A tool that reads multiple endpoints must use the same pod for all of them.
+// An injected fetcher handles its own target selection.
+func (h *McpHandler) resolveDaemonPod(ctx context.Context, podName, namespace string) (string, error) {
+	if podName != "" || h.fetch != nil {
+		return podName, nil
+	}
+	return h.getDefaultDaemonPod(ctx, namespace)
+}
+
 func (h *McpHandler) fetchFromDaemon(ctx context.Context, podName, namespace, endpoint string) ([]byte, error) {
 	if h.fetch != nil {
 		return h.fetch(ctx, podName, namespace, endpoint)
@@ -86,12 +95,9 @@ func (h *McpHandler) fetchFromDaemon(ctx context.Context, podName, namespace, en
 	if namespace == "" {
 		namespace = utils.KmeshNamespace
 	}
-	if podName == "" {
-		defaultPod, err := h.getDefaultDaemonPod(ctx, namespace)
-		if err != nil {
-			return nil, err
-		}
-		podName = defaultPod
+	podName, err := h.resolveDaemonPod(ctx, podName, namespace)
+	if err != nil {
+		return nil, err
 	}
 
 	fw, err := h.startPortForward(ctx, podName, namespace)
@@ -197,22 +203,26 @@ func (h *McpHandler) describeFetchErr(ctx context.Context, podName, namespace st
 	return msg + " (" + hint + ")"
 }
 
-// detectMode queries /version to determine the daemon's operating mode.
-func (h *McpHandler) detectMode(ctx context.Context, podName, namespace string) (string, error) {
-	raw, err := h.fetchFromDaemon(ctx, podName, namespace, "version")
+// resolveDaemonMode returns the pod that served /version along with its operating mode.
+func (h *McpHandler) resolveDaemonMode(ctx context.Context, podName, namespace string) (pod, mode string, err error) {
+	pod, err = h.resolveDaemonPod(ctx, podName, namespace)
 	if err != nil {
-		return "", fmt.Errorf("failed to auto-detect mode via /version: %w", err)
+		return "", "", err
+	}
+	raw, err := h.fetchFromDaemon(ctx, pod, namespace, "version")
+	if err != nil {
+		return "", "", fmt.Errorf("failed to auto-detect mode via /version: %w", err)
 	}
 	var vInfo struct {
 		Mode string `json:"mode"`
 	}
 	if err := json.Unmarshal(raw, &vInfo); err != nil {
-		return "", fmt.Errorf("failed to parse /version response: %w", err)
+		return "", "", fmt.Errorf("failed to parse /version response: %w", err)
 	}
 	if vInfo.Mode == "" {
-		return "", fmt.Errorf("daemon /version response did not include a mode")
+		return "", "", fmt.Errorf("daemon /version response did not include a mode")
 	}
-	return vInfo.Mode, nil
+	return pod, vInfo.Mode, nil
 }
 
 func (h *McpHandler) HandleBpfDump(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -230,11 +240,11 @@ func (h *McpHandler) HandleBpfDump(ctx context.Context, req mcp.CallToolRequest)
 	}
 
 	if mode == "" {
-		detected, err := h.detectMode(ctx, podName, namespace)
+		var err error
+		podName, mode, err = h.resolveDaemonMode(ctx, podName, namespace)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error() + "; pass mode explicitly"), nil
 		}
-		mode = detected
 	}
 
 	if mode != constants.KernelNativeMode && mode != constants.DualEngineMode {
@@ -288,11 +298,11 @@ func (h *McpHandler) HandleConfigDump(ctx context.Context, req mcp.CallToolReque
 	}
 
 	if mode == "" {
-		detected, err := h.detectMode(ctx, podName, namespace)
+		var err error
+		podName, mode, err = h.resolveDaemonMode(ctx, podName, namespace)
 		if err != nil {
 			return mcp.NewToolResultError(err.Error() + "; pass mode explicitly"), nil
 		}
-		mode = detected
 	}
 
 	if mode != constants.KernelNativeMode && mode != constants.DualEngineMode {
@@ -371,6 +381,10 @@ func (h *McpHandler) HandleGetLoggerLevels(ctx context.Context, req mcp.CallTool
 
 	// The daemon only returns module names for the bare endpoint; each level
 	// must be queried by name.
+	podName, err := h.resolveDaemonPod(ctx, podName, namespace)
+	if err != nil {
+		return mcp.NewToolResultError(err.Error()), nil
+	}
 	raw, err := h.fetchFromDaemon(ctx, podName, namespace, "debug/loggers")
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil

@@ -80,7 +80,7 @@ func (h *McpHandler) HandleDiagnoseConnectivity(ctx context.Context, req mcp.Cal
 	}
 
 	// namespace only qualifies resource names; the daemon uses its own namespace.
-	mode, err := h.detectMode(ctx, podName, "")
+	podName, mode, err := h.resolveDaemonMode(ctx, podName, "")
 	if err != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("could not verify daemon mode: %v", err)), nil
 	}
