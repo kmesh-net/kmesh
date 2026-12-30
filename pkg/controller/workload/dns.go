@@ -38,7 +38,7 @@ type dnsController struct {
 	dnsResolver *dns.DNSResolver
 
 	workloadsChan         chan *workloadapi.Workload
-	ResolvedDomainChanMap map[string]chan *workloadapi.Workload
+	ResolvedDomainChanMap *resolvedDomainChans
 
 	workloadCache    map[string]*pendingResolveDomain // hostname -> pending workloads
 	pendingHostnames map[string]string                // workload name -> hostname
@@ -60,7 +60,7 @@ func NewDnsController(cache cache.WorkloadCache) (*dnsController, error) {
 		cache:                 cache,
 		dnsResolver:           resolver,
 		workloadsChan:         make(chan *workloadapi.Workload),
-		ResolvedDomainChanMap: make(map[string]chan *workloadapi.Workload),
+		ResolvedDomainChanMap: newResolvedDomainChans(),
 		workloadCache:         make(map[string]*pendingResolveDomain),
 		pendingHostnames:      make(map[string]string),
 	}
@@ -174,10 +174,7 @@ func (r *dnsController) updateWorkloads(pendingDomain *pendingResolveDomain, dom
 	for _, newWorkload := range readyWorkloads {
 		uid := newWorkload.GetUid()
 
-		r.Lock()
-		ch, ok := r.ResolvedDomainChanMap[uid]
-		r.Unlock()
-
+		ch, ok := r.ResolvedDomainChanMap.get(uid)
 		if ok {
 			r.cache.AddOrUpdateWorkload(newWorkload)
 			select {
@@ -187,12 +184,7 @@ func (r *dnsController) updateWorkloads(pendingDomain *pendingResolveDomain, dom
 				log.Warnf("timeout sending resolved workload %s/%s", newWorkload.Namespace, newWorkload.Name)
 			}
 
-			r.Lock()
-			if _, stillExists := r.ResolvedDomainChanMap[uid]; stillExists {
-				close(r.ResolvedDomainChanMap[uid])
-				delete(r.ResolvedDomainChanMap, uid)
-			}
-			r.Unlock()
+			r.ResolvedDomainChanMap.remove(uid, ch)
 		}
 	}
 
