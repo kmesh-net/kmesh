@@ -90,6 +90,12 @@ func (r *DNSResolver) WithDelegateResolver(resolvers ...Resolver) *DNSResolver {
 }
 
 func (r *DNSResolver) StartDnsResolver(stop <-chan struct{}) {
+	// Shut down independently so an idle worker blocked in Get can observe stop.
+	go func() {
+		<-stop
+		r.refreshQueue.ShutDown()
+	}()
+
 	for {
 		select {
 		case <-stop:
