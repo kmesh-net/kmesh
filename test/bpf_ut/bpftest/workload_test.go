@@ -1439,6 +1439,77 @@ func testCgroupSkb(t *testing.T) {
 							fmt.Printf("  lost_out       : %d\n", info.LostOut)
 						}
 					}},
+				{
+					name: "CgroupEgress_skip_sim_conn",
+					workFunc: func(t *testing.T, cgroupPath, objFilePath string) {
+						mount_cgroup2(t, cgroupPath)
+						defer syscall.Unmount(cgroupPath, 0)
+
+						coll, lk := load_bpf_prog_to_cgroup(t, objFilePath, "cgroup_skb_egress_prog", cgroupPath)
+						defer coll.Close()
+						defer lk.Close()
+
+						setBpfConfig(t, coll, &factory.GlobalBpfConfig{
+							BpfLogLevel:          constants.BPF_LOG_DEBUG,
+							AuthzOffload:         constants.DISABLED,
+							EnablePeriodicReport: constants.ENABLED,
+						})
+						startLogReader(coll)
+
+						currentDirVar, ok := coll.Variables["current_direction"]
+						if !ok {
+							t.Fatal("BPF variable current_direction not found")
+						}
+						if err := currentDirVar.Set(uint32(2)); err != nil {
+							t.Fatalf("Failed to set current_direction: %v", err)
+						}
+
+						localIP := get_local_ipv4(t)
+						kmManageMap := coll.Maps["km_manage"]
+						if kmManageMap == nil {
+							t.Fatal("Failed to get km_manage map from collection")
+						}
+						var key [16]byte
+						ip := net.ParseIP(localIP).To4()
+						if ip == nil {
+							t.Fatalf("invalid ipv4: %s", localIP)
+						}
+						copy(key[0:4], ip)
+						if err := kmManageMap.Update(key, uint32(0), ebpf.UpdateAny); err != nil {
+							t.Fatalf("Failed to update km_manage map: %v", err)
+						}
+
+						kmTcpProbeMap := coll.Maps["km_tcp_probe"]
+						if kmTcpProbeMap == nil {
+							t.Fatal("Failed to get km_tcp_probe map from collection")
+						}
+						rd, err := ringbuf.NewReader(kmTcpProbeMap)
+						if err != nil {
+							t.Fatalf("Failed to create ringbuf reader: %v", err)
+						}
+						defer rd.Close()
+
+						// Issue a CNI control sim connect (0.0.0.2:929); sock_conn_from_sim()
+						// should return true so cgroup_skb_egress_prog skips observe_on_data().
+						enableAddr := constants.ControlCommandIp4 + ":" + strconv.Itoa(int(constants.OperEnableControl))
+						conn, err := (&net.Dialer{
+							LocalAddr: &net.TCPAddr{IP: net.ParseIP(localIP)},
+							Timeout:   300 * time.Millisecond,
+						}).Dial("tcp4", enableAddr)
+						if err == nil {
+							conn.Close()
+						}
+
+						rd.SetDeadline(time.Now().Add(300 * time.Millisecond))
+						record, err := rd.Read()
+						if err == nil {
+							t.Fatalf("expected CNI sim connection (%s) to be skipped by sock_conn_from_sim, but got km_tcp_probe event (%d bytes)", enableAddr, len(record.RawSample))
+						}
+						if !errors.Is(err, os.ErrDeadlineExceeded) {
+							t.Fatalf("unexpected ringbuf read error: %v", err)
+						}
+					},
+				},
 			},
 		},
 	}
